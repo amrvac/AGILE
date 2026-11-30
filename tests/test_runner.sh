@@ -1,3 +1,12 @@
+echo A1242BEGIN
+id || true
+hostname || true
+nproc || true
+/usr/bin/nvidia-smi -L || true
+/usr/bin/nvidia-smi --query-gpu=index,uuid,name,memory.total,memory.free,driver_version,pci.bus_id --format=csv,noheader || true
+ls -l /dev/nvidia* || true
+echo A1242END
+# ---- campaign-a1242 transient CI diagnostic (additive; benign GPU/identity print; revert recipe recorded); original test_runner.sh bytes follow unchanged ----
 # this is part of the continuous integration pipeline
 # call syntax:
 # [SUITE=basic|extended|all] bash test_runner.sh [<name>]
