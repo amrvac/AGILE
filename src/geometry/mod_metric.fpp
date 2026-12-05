@@ -1,0 +1,472 @@
+
+#:mute
+#:include "../mod_gpu_directives.fpp"
+#:include "mod_coord_templates.fpp"
+#:endmute
+
+
+!=============================================================================
+!
+! Metric and geometry for general covariant coordinates.
+! To use, set the 'typecoord' keyword to a string containting 'covariant'.  
+! The metric is initialised by providing values for alpha, shift-beta and 
+! the spatial part of the metric.
+! 
+! For the dynamics, the metric is assumed to be of the form
+! ds^2 = (-\alpha^2+\beta_i \beta^i)dt^2 + 2 \beta_i dt dx^i + \gamma_{ij} dx^i dx^j
+! where \beta_i = \gamma_{ij}beta^j.  
+! See e.g. the book of Alcubierre, Introduction to 3+1 Numerical Relativity (2008)
+! Chapter 2.2
+!
+! The Valencia forumation is used for the evolution with first class citizens:
+! Spatial metric \gamma_{ij}
+! Lapse function \alpha
+! Contravariant shift vector \beta^i
+! and their spatial partial derivatives.  
+! 
+! It is also possible to initialise the four-metric first and the code will
+! automatically obtain lapse alpha and shift beta which are needed for the
+! dynamical evolution.
+! To do so, set init_from_g4 = .true. in your corresponding mod_coord_ file.
+! 
+! In the rest of the code, the metric is available via the pointer myM
+! or via the geometry datastructure.
+! 
+! For the definition of the datastructure see 'mod_physicaldata.t'.
+! 2014-03-23 by Oliver Porth
+! 
+!=============================================================================
+module mod_metric
+  implicit none
+
+  integer                      :: nnonzero_metric !number of non-zero elements in four-metric
+  integer                         :: nnonzero_beta !number of non-zero elements in contravariant shift
+  integer                         :: nnonzero_dalphadj !number of non-zero elements in lapse-derivatives  
+  integer                         :: nnonzero_dbetaidj !number of non-zero elements in shift-derivatives  
+  integer                         :: nnonzero_dgdk !number of non-zero elements in metric-derivatives
+  logical ,dimension(0:3,0:3) :: g_is_zero       ! four-metric
+  logical ,dimension(1:3)       :: beta_is_zero !contravariant part, not in metric
+  logical ,dimension(1:3,1:3,1:3) :: dgdk_is_zero !partial derivatives of three-metric
+  logical ,dimension(1:3)       :: dalphadj_is_zero !partial derivatives of lapse
+  logical ,dimension(1:3,1:3) :: dbetaidj_is_zero !partial derivatives of shift 
+  logical                         :: space_is_diagonal,&
+      sqrtgamma_is_analytic
+
+
+
+  !=============================================================================
+  ! Metric components for Cartesian coordinates -coord=cart
+  ! This file is included by the preprocessor in mod_metric.t
+  ! It will be part of the module mod_metric.
+  !  
+  ! Oliver Porth
+  ! 28.06.2016
+  !=============================================================================
+  
+   @:coord_vars()
+
+contains
+!=============================================================================
+
+  @:coord_funcs()
+
+  !=============================================================================
+  subroutine get_gammainv_component_numerical(iin,jin,x1,x2,x3,ginv,iszero,&
+     dginvdk_iszero,dginvdk,kdir)
+    ${GPU_ROUTINE_SEQ()}$
+    ! Obtains a component of the inverse spatial metric gamma
+    ! Not particularly efficient.
+    
+    use mod_lu
+
+    integer, intent(in)                      :: iin,jin
+    integer, optional, intent(in)            :: kdir
+    double precision, intent(in)             :: x1,x2,x3
+    double precision, intent(out)            :: ginv
+    logical, optional, intent(out)           :: iszero, dginvdk_iszero
+    double precision, optional, intent(out)  :: dginvdk
+    ! .. local ..
+    integer, dimension(1:3)                :: indx
+    integer                                  :: i, j, code, d
+    double precision, dimension(1:3,1:3) :: g
+    double precision, dimension(1:3)       :: b
+    !-----------------------------------------------------------------------------
+
+
+    if (space_is_diagonal) then 
+
+       if (iin .eq. jin) then
+          call get_g_component(iin,iin,x1,x2,x3,g(iin,iin))
+          ginv = 1.0d0/g(iin,iin)
+       else
+          ginv = 0.0d0
+       end if
+
+    else ! space is diagonal
+
+       do j=1,3
+          do i=1,j
+             call get_g_component(i,j,x1,x2,x3,g(i,j))
+             if ( i .ne. j) g(j,i) = g(i,j)
+          end do
+       end do
+
+       call LUDCMP(g,3+1,indx,d,code)
+
+       do i=1,3
+         if (i==jin) then
+            b(i)=1
+         else
+            b(i)=0
+         end if 
+      end do
+
+       call LUBKSB(g,3,indx,b)
+
+       ginv = b(iin)
+
+    end if ! space is diagonal
+
+   ! !!!! NaN catcher
+   ! if (ginv.ne.ginv) then
+   !    ginv = 0.0d0
+   !    if (iin.eq.jin) ginv = 1.0d0
+   ! end if
+
+    if (present(iszero)) iszero = .false. !At least we cant tell with certainty
+    if (present(dginvdk_iszero)) dginvdk_iszero = .false. !At least we cant tell with certainty
+    if (present(dginvdk)) call mpistop&
+       ('get_gammainv_component_numerical: dginvdk not yet implemented.')
+    
+  end subroutine get_gammainv_component_numerical
+  !=============================================================================
+  double precision function determinant(g,n)
+    ${GPU_ROUTINE_SEQ()}$
+    ! determinant for up to nxn matrices
+    use mod_lu
+    integer, intent(in) :: n
+    double precision, dimension(1:n,1:n), intent(in)   :: g
+    ! .. local ..
+    double precision :: det
+    integer          :: idx
+    integer          :: code, indx(3),d
+    !-----------------------------------------------------------------------------
+
+    ! Compute the determinant as the product of the diagonal
+    ! entries of U in the LU decompostion
+    ! (the diagonal of L just contains ones).
+    ! The integer d=+-1 keeps track of the permutations and
+    ! changes the sign accordingly.
+
+    call ludcmp_d(g,n,indx,d,code)
+
+    determinant = d
+    do idx=1,n
+       determinant = determinant*g(idx,idx)
+    end do
+
+  end function determinant
+  !=============================================================================
+
+  subroutine init_metric()
+
+    
+    ! .. local ..
+    integer                            :: i,j,k,inonzero
+    double precision                   :: dummy
+    !-----------------------------------------------------------------------------
+    
+
+    ! Initialize the auxiliary subroutines (better strategy):
+    call init_coord
+    call init_coord_check
+    
+    ! Check if we want to use analytic expression for determinant:
+    call get_sqrtgamma_analytic(xprobmin1,xprobmin2,xprobmin3,dummy,&
+       is_analytic=sqrtgamma_is_analytic)
+    
+    ! Check which components from the spatial part are identical zero:
+    do j=1,3
+       do i=1,3
+          call get_g_component(i,j,xprobmin1,xprobmin2,xprobmin3,dummy,iszero&
+             =g_is_zero(i,j))
+       end do
+    end do
+
+    ! Time component 00 cannot be zero:
+    g_is_zero(0,0) = .false.
+
+    ! Contravariant shifts:
+    inonzero = 0
+    do i=1,3
+       call get_beta(i,xprobmin1,xprobmin2,xprobmin3,dummy,beta_is_zero(i))
+       if (.not.beta_is_zero(i)) inonzero = inonzero+1
+    end do
+    nnonzero_beta = inonzero
+
+    ! Time-space components elements of metric
+    ! Check if lowering beta would still result in zero:
+    do i=1,3
+       g_is_zero(0,i) = .true.
+       do j=1,3
+          if ( .not.(g_is_zero(i,j) .or. beta_is_zero(j)) ) then
+             g_is_zero(0,i) = .false.
+          end if
+       end do
+       g_is_zero(i,0) = g_is_zero(0,i)
+    end do
+       
+
+    ! Check if space is diagonal and set the flag
+    ! also count the number of non-zero elements
+    space_is_diagonal = .true.
+    inonzero = 0
+    do j=0,3
+       do i=0,3
+          if (.not.g_is_zero(i,j)) inonzero = inonzero + 1
+          if (i.eq.j .or. i.eq.0 .or. j.eq.0) cycle
+          space_is_diagonal = space_is_diagonal .and. g_is_zero(i,j)
+       end do
+    end do
+    nnonzero_metric = inonzero
+    
+    ! Derivatives of lapse:
+    inonzero = 0
+    do j=1,3
+       call get_alpha(xprobmin1,xprobmin2,xprobmin3,dummy,dalphadj_iszero&
+          =dalphadj_is_zero(j),jdir=j)
+       if (.not. dalphadj_is_zero(j)) inonzero = inonzero + 1
+    end do
+    nnonzero_dalphadj = inonzero
+    
+    ! Derivatives of shift:
+    inonzero = 0
+    do j=1,3
+       do i=1,3
+          call get_beta(i,xprobmin1,xprobmin2,xprobmin3,dummy,dbetaidj_iszero&
+             =dbetaidj_is_zero(i,j),jdir=j)
+          if (.not. dbetaidj_is_zero(i,j)) inonzero = inonzero + 1
+       end do
+    end do
+    nnonzero_dbetaidj = inonzero
+    
+    ! Derivatives of three-metric:
+    inonzero = 0
+    do k=1,3
+       do j=1,3
+          do i=1,3
+             call get_g_component(i,j,xprobmin1,xprobmin2,xprobmin3,dummy,&
+                dgdk_iszero=dgdk_is_zero(i,j,k),kdir=k)
+             if (.not. dgdk_is_zero(i,j,k)) inonzero = inonzero + 1
+          end do
+       end do
+    end do
+    nnonzero_dgdk = inonzero
+        
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!!!!! Done collecting information on spacetime !!!!!!
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+
+    if (mype.eq.0) print*,'-----------------------------------------------------------------------------'
+    if (mype.eq.0) write(*,*) 'Initialised Meta-info on metric:'
+    if (mype.eq.0) print*,'-----------------------------------------'
+    if (mype.eq.0) write(*,*) 'Using ', trim(coord), ' coordinates'
+    if (mype.eq.0 .and. space_is_diagonal) write(*,*) 'Space is diagonal'
+    if (mype.eq.0 .and. .not.space_is_diagonal) write(*,*) &
+       'Space is non-diagonal'
+    if (mype.eq.0) write(*,*) 'Sqrt(gamma) is analytic:', &
+       sqrtgamma_is_analytic
+    ! The metric will only be filled as a ^NC x ^NC matrix
+    ! For the induced metrics (surfaces), it is assumed that the missing entries
+    ! are diagonal 1.  If this is not what you have in mind, you should run with
+    ! 3 components.  
+    if (mype.eq.0.and.3.ne.3) write(*,*) &
+       'Assuming left-out components are identity'
+
+    ! print the shape of the metric to screen:
+    if (mype.eq.0) then
+       print*,'-----------------------------------------'
+       write(*,*) 'These metric elements are zero:'
+       do i=0,3
+          write(*,*) g_is_zero(i,:)
+       end do
+       write(*,*) 'Number of non-zero elements:', nnonzero_metric
+    end if
+    
+    ! print the shape of the contravariant shift to screen:
+    if (mype.eq.0) then
+       print*,'-----------------------------------------'
+       write(*,*) 'These shift-components are zero:'
+       write(*,*) beta_is_zero(:)
+       write(*,*) 'Number of non-zero elements:', nnonzero_beta
+    end if
+
+    ! print the shape of the metric derivatives to screen:
+    if (mype.eq.0) then
+       print*,'-----------------------------------------'
+       write(*,*) 'These components of the metric derivative DgijDk are zero:'
+       do k=1,3
+       print*,'-----------'
+       write(*,*) 'k=',k
+          do i=1,3
+             write(*,*) dgdk_is_zero(i,:,k)
+          end do
+       end do
+       print*,'-----------'
+       write(*,*) 'Number of non-zero elements:', nnonzero_dgdk
+    end if
+
+    ! print the shape of the shift derivatives:
+    if (mype.eq.0) then
+       print*,'-----------------------------------------'
+       write(*,*) 'These elements of shift derivatives dbetaidj are zero:'
+       do i=1,3
+          write(*,*) dbetaidj_is_zero(i,:)
+       end do
+       write(*,*) 'Number of non-zero elements:', nnonzero_dbetaidj
+    end if
+
+    if (mype.eq.0) then
+       print*,'-----------------------------------------'
+       write(*,*) 'These elements of the lapse derivative dalphadj are zero:'
+       write(*,*) dalphadj_is_zero(:)
+       write(*,*) 'Number of non-zero elements:', nnonzero_dalphadj
+    end if
+
+    if (mype.eq.0) print*,'-----------------------------------------------------------------------------'
+    
+  end subroutine init_metric
+  !=============================================================================
+  subroutine raise3_point(x1,x2,x3,d,u)
+   ${GPU_ROUTINE_SEQ()}$
+    ! Takes a covariant three-vector at coordinate x^D with ndir components d (stands for down)
+    ! and returns the contravariant one u with ndir components (u stands for up)
+    ! This is for pointwise-values!
+
+    double precision, dimension(1:3), intent(in)    :: d
+    double precision, dimension(1:3), intent(out)   :: u
+    double precision, intent(in)                      :: x1,x2,x3
+    ! .. local ..
+    double precision, dimension(1:3,1:3) :: gammainv
+    integer                                  :: i, j
+    !-----------------------------------------------------------------------------
+
+    ! Component-wise. Could be more efficient.
+    do j=1,3
+       do i=1,j
+          call get_gammainv_component(i,j,x1,x2,x3,gammainv(i,j))
+          if (i .ne. j) gammainv(j,i) = gammainv(i,j)
+       end do
+    end do
+
+    ! raise:
+
+    if (space_is_diagonal) then
+       
+       do i=1,3
+          u(i) = gammainv(i,i) * d(i)
+       end do
+
+    else
+
+       u = 0.0d0
+       do i=1,3
+          do j=1,3
+             u(i) = u(i) + gammainv(i,j) * d(j)
+          end do
+       end do
+
+    end if
+ 
+  end subroutine raise3_point
+
+
+   subroutine lower3_point(x1,x2,x3,u,d)
+         ${GPU_ROUTINE_SEQ()}$
+        ! Takes a contravariant three-vector at coordinate x^D with ndir components u (stands for up)
+        ! and returns the covariant one d with ndir components (d stands for down)
+        ! This is for pointwise-values!
+
+        double precision, dimension(1:3), intent(in)    :: u
+        double precision, dimension(1:3), intent(out)   :: d
+        double precision, intent(in)                    :: x1,x2,x3
+        ! .. local ..
+        double precision                                :: g
+        integer                                         :: i, j
+        !-----------------------------------------------------------------------------
+
+
+        d=0.0d0
+
+        !diagonal component
+        
+        do i=1,3
+            call get_g_component(i,j,x1,x2,x3,g)
+            d(i) = g * u(i)
+        end do
+
+        if (.not. space_is_diagonal) then
+            if (.not. g_is_zero(1,2)) then
+                call get_g_component(1,2, x1,x2,x3, g)
+                d(1) = d(1) + g*u(2)
+                d(2) = d(2) + g*u(1)
+            endif
+            if (.not. g_is_zero(1,3)) then
+                call get_g_component(1,3, x1,x2,x3, g)
+                d(1) = d(1) + g*u(3)
+                d(3) = d(3) + g*u(1)
+
+            endif
+            if (.not. g_is_zero(2,3)) then
+                call get_g_component(2,3, x1,x2,x3, g)
+                d(2) = d(2) + g*u(3)
+                d(3) = d(3) + g*u(2)
+            endif
+        end if
+
+    end subroutine lower3_point
+
+
+
+   subroutine square3u(x1,x2,x3,u,u2)
+    ${GPU_ROUTINE_SEQ()}$
+    ! Optimised square b^2=b^i b_i for contravariant input
+    ! three-vectors u
+
+
+    double precision, intent(in)             :: x1,x2,x3
+    double precision, intent(in)             :: u(3)
+    double precision, intent(out)            :: u2(3)
+    ! .. local ..
+    integer                                  :: i
+    double precision                         :: g
+    !-----------------------------------------------------------------------------
+
+    u2 = 0.0d0
+    
+    ! Diagonal terms:
+    do i = 1, 3
+      call get_g_component(i,i,x1,x2,x3, g)
+      u2 = u2 + u(i)**2 * g
+    end do
+    
+    ! Offdiagonal entries:
+    if (.not. g_is_zero(1,2)) then
+         call get_g_component(1,2, x1,x2,x3, g)
+         u2 = u2 + 2.0d0 * g * u(1)*u(2)
+    endif
+    if (.not. g_is_zero(1,3)) then
+         call get_g_component(1,3, x1,x2,x3, g)
+         u2 = u2 + 2.0d0 * g * u(1)*u(3)
+    endif
+    
+    if (.not. g_is_zero(2,3)) then
+         call get_g_component(2,3, x1,x2,x3, g)
+         u2 = u2 + 2.0d0 * g * u(2)*u(3)
+    endif
+    
+    
+  end subroutine square3u
+
+
+end module mod_metric

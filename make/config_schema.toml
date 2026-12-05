@@ -55,7 +55,7 @@ default = false
 [methodlist.phys]
 type = "option"
 name = "PHYS"
-options = ["rho", "hd", "ffhd", "srhd", "mhd", "srmhd"]
+options = ["rho", "hd", "ffhd", "srhd", "mhd", "srmhd", "grmhd"]
 flags = ["fypp", "hash"]
 default = "hd"
 implies.ffhd = ["components.fill_nwextra_analytic"]
@@ -240,6 +240,19 @@ name = "N_TRACER"
 dtype = "int"
 flags = ["fypp", "hash"]
 
+[grmhd_list]
+[grmhd_list.grmhd_source_usr]
+type = "flag"
+name = "SOURCE_USR"
+flags = ["fypp", "hash"]
+default = false
+implies = ["components.source_local"]
+
+[grmhd_list.grmhd_n_tracer]
+type = "value"
+name = "N_TRACER"
+dtype = "int"
+flags = ["fypp", "hash"]
 
 
 [meshlist]
@@ -263,6 +276,13 @@ emit.logSpherical = "spherical"
 emit.logCylindrical = "cylindrical"
 implies.logSpherical = ["components.log_radius"]
 implies.logCylindrical = ["components.log_radius"]
+
+[meshlist.coordinates]
+type = "option"
+name = "COORD"
+options = ["cartfunky"]
+flags = ["fypp", "hash"]
+default = "cartfunky"
 
 [filelist]
 [filelist.snap_compress_zfp]
