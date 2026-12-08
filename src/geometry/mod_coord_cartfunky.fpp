@@ -6,53 +6,35 @@
 
   
 #:def coord_vars() 
-  character*20, parameter              :: coord="cartfunky"
+  character*20                   :: coordinates
   logical                        :: init_from_g4 = .false.  ! We don't provide the four-metric
 
   ! Migrating to have coordinate-specific constants here.
-
    integer, parameter                   :: ncoordpar = 7
-   double precision, public                    :: coordpar(ncoordpar) 
+   double precision, public             :: coordpar(ncoordpar) 
    ${GPU_DECLARE_CREATE('coordpar')}$
 
 
     integer,parameter, public                    :: beta1_=1, beta2_=2, beta3_=3, &
        g11_=4, g22_=5, g33_=6, alpha_=7
-    ${GPU_DECLARE_COPYIN('beta1_,beta2_,beta3_,g11_,g22_,g33_,alpha_')}$
+   ${GPU_DECLARE_COPYIN('beta1_,beta2_,beta3_,g11_,g22_,g33_,alpha_')}$
+
+    
 #:enddef
 
-!   subroutine coord_params_read(files)
-!     character(len=*), intent(in) :: files(:)
-!     integer                      :: n
 
-!     namelist /coord_list/  beta1, beta2, beta3, g11, g22, g33, alpha
-
-!     do n = 1, size(files)
-!        open(unitpar, file=trim(files(n)), status="old")
-!        read(unitpar, usr_list, end=111)
-! 111    close(unitpar)
-!     end do
-
-   !  coordpar(beta1_) = beta1
-   !  coordpar(beta2_) = beta2
-   !  coordpar(beta3_) = beta3
-   !  coordpar(g11_) = g11
-   !  coordpar(g22_) = g22
-   !  coordpar(g33_) = g33
-   !  coordpar(alpha_) = alpha
-!   end subroutine coord_params_read
 
 #:def coord_funcs()
 
   subroutine init_coord()
 
-   coordpar(beta1_) = beta1
-   coordpar(beta2_) = beta2
-   coordpar(beta3_) = beta3
-   coordpar(g11_) = g11
-   coordpar(g22_) = g22
-   coordpar(g33_) = g33
-   coordpar(alpha_) = alpha
+   coordpar(beta1_) = 0.4
+   coordpar(beta2_) = 0
+   coordpar(beta3_) = 0
+   coordpar(g11_) = 4
+   coordpar(g22_) = 9
+   coordpar(g33_) = 1
+   coordpar(alpha_) = 2
    ${GPU_UPDATE_DEVICE('coordpar')}$
 
   end subroutine init_coord
@@ -60,7 +42,7 @@
 
   !=============================================================================
 
-  subroutine get_sqrtgamma_analytic(x1,x2,x3,sqrtgamma,is_analytic)
+   subroutine get_sqrtgamma_analytic(x1,x2,x3,sqrtgamma,is_analytic)
     ${GPU_ROUTINE_SEQ()}$
 
     ! You can specify sqrtgamma here.
@@ -79,7 +61,7 @@
 
   end subroutine get_sqrtgamma_analytic
   !=============================================================================
-  subroutine get_alpha(x1,x2,x3,alpha,iszero,dalphadj_iszero,dalphadj,jdir)
+   subroutine get_alpha(x1,x2,x3,alpha,iszero,dalphadj_iszero,dalphadj,jdir)
     ${GPU_ROUTINE_SEQ()}$
 
     ! get the lapse.  Optional parameter is true if lapse is
@@ -103,11 +85,11 @@
 
     if(present(iszero)) iszero = .false.
     if (present(dalphadj_iszero)) dalphadj_iszero = .true.
-    if (present(dalphadj)) dalphadj = zero
+    if (present(dalphadj)) dalphadj = 0.0d0
 
   end subroutine get_alpha
   !=============================================================================
-  subroutine get_beta(idir,x1,x2,x3,beta,iszero,dbetaidj_iszero,dbetaidj,jdir)
+   subroutine get_beta(idir,x1,x2,x3,beta,iszero,dbetaidj_iszero,dbetaidj,jdir)
     ${GPU_ROUTINE_SEQ()}$
 
 
@@ -137,7 +119,7 @@
 
   end subroutine get_beta
   !=============================================================================
-  subroutine get_g_component(iin,jin,x1,x2,x3,g,iszero,dgdk_iszero,dgdk,kdir)
+   subroutine get_g_component(iin,jin,x1,x2,x3,g,iszero,dgdk_iszero,dgdk,kdir)
     ${GPU_ROUTINE_SEQ()}$
 
     ! This is at the heart of the scheme: Set the (spatial) metric components here

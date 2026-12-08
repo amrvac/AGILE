@@ -198,6 +198,7 @@ contains
     use mod_limiter
     use mod_slice
     use mod_geometry
+    use mod_metric
     use mod_source
     use mod_input_output_helper, only: get_names_from_string
 
@@ -297,7 +298,7 @@ contains
        domain_nx2,domain_nx3,iprob,xprobmin1,xprobmin2,xprobmin3,xprobmax1,&
        xprobmax2,xprobmax3, w_refine_weight, prolongprimitive,coarsenprimitive,&
         typeprolonglimit, logflag,tfixgrid,itfixgrid,ditregrid, refine_usr,&
-        geometry, log_r0
+        geometry, log_r0, coordinates
     namelist /paramlist/  courantpar, dtpar, dtdiffpar, typecourant, slowsteps
 
     namelist /emissionlist/ filename_euv,wavelength,filename_sxr,emin_sxr,&

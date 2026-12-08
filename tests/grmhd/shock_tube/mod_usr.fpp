@@ -7,10 +7,13 @@ module mod_usr
 contains
 
   subroutine usr_init()
+   use mod_metric
 
     usr_init_one_grid => initonegrid_usr
 
     call phys_activate()
+
+
 
   end subroutine usr_init
   ! sets up komissarov shock tube 1 from Giacomazzo and Rezzolla 2006

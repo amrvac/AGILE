@@ -37,6 +37,7 @@
 ! 
 !=============================================================================
 module mod_metric
+  use mod_comm_lib, only: mpistop
   implicit none
 
   integer                      :: nnonzero_metric !number of non-zero elements in four-metric
@@ -141,9 +142,10 @@ contains
   end subroutine get_gammainv_component_numerical
   !=============================================================================
   double precision function determinant(g,n)
+    use mod_lu
     ${GPU_ROUTINE_SEQ()}$
     ! determinant for up to nxn matrices
-    use mod_lu
+
     integer, intent(in) :: n
     double precision, dimension(1:n,1:n), intent(in)   :: g
     ! .. local ..
@@ -158,7 +160,7 @@ contains
     ! The integer d=+-1 keeps track of the permutations and
     ! changes the sign accordingly.
 
-    call ludcmp_d(g,n,indx,d,code)
+    call ludcmp(g,n,indx,d,code)
 
     determinant = d
     do idx=1,n
@@ -169,7 +171,6 @@ contains
   !=============================================================================
 
   subroutine init_metric()
-
     
     ! .. local ..
     integer                            :: i,j,k,inonzero
@@ -178,17 +179,16 @@ contains
     
 
     ! Initialize the auxiliary subroutines (better strategy):
-    call init_coord
-    call init_coord_check
-    
+    call init_coord()
+
     ! Check if we want to use analytic expression for determinant:
-    call get_sqrtgamma_analytic(xprobmin1,xprobmin2,xprobmin3,dummy,&
+    call get_sqrtgamma_analytic(0.0d0, 0.0d0, 0.0d0,dummy,&
        is_analytic=sqrtgamma_is_analytic)
     
     ! Check which components from the spatial part are identical zero:
     do j=1,3
        do i=1,3
-          call get_g_component(i,j,xprobmin1,xprobmin2,xprobmin3,dummy,iszero&
+          call get_g_component(i,j,0.0d0, 0.0d0, 0.0d0,dummy,iszero&
              =g_is_zero(i,j))
        end do
     end do
@@ -199,7 +199,7 @@ contains
     ! Contravariant shifts:
     inonzero = 0
     do i=1,3
-       call get_beta(i,xprobmin1,xprobmin2,xprobmin3,dummy,beta_is_zero(i))
+       call get_beta(i,0.0d0, 0.0d0, 0.0d0,dummy,beta_is_zero(i))
        if (.not.beta_is_zero(i)) inonzero = inonzero+1
     end do
     nnonzero_beta = inonzero
@@ -233,7 +233,7 @@ contains
     ! Derivatives of lapse:
     inonzero = 0
     do j=1,3
-       call get_alpha(xprobmin1,xprobmin2,xprobmin3,dummy,dalphadj_iszero&
+       call get_alpha(0.0d0, 0.0d0, 0.0d0,dummy,dalphadj_iszero&
           =dalphadj_is_zero(j),jdir=j)
        if (.not. dalphadj_is_zero(j)) inonzero = inonzero + 1
     end do
@@ -243,7 +243,7 @@ contains
     inonzero = 0
     do j=1,3
        do i=1,3
-          call get_beta(i,xprobmin1,xprobmin2,xprobmin3,dummy,dbetaidj_iszero&
+          call get_beta(i,0.0d0, 0.0d0, 0.0d0,dummy,dbetaidj_iszero&
              =dbetaidj_is_zero(i,j),jdir=j)
           if (.not. dbetaidj_is_zero(i,j)) inonzero = inonzero + 1
        end do
@@ -255,7 +255,7 @@ contains
     do k=1,3
        do j=1,3
           do i=1,3
-             call get_g_component(i,j,xprobmin1,xprobmin2,xprobmin3,dummy,&
+             call get_g_component(i,j,0.0d0, 0.0d0, 0.0d0,dummy,&
                 dgdk_iszero=dgdk_is_zero(i,j,k),kdir=k)
              if (.not. dgdk_is_zero(i,j,k)) inonzero = inonzero + 1
           end do
@@ -267,24 +267,24 @@ contains
 !!!!!! Done collecting information on spacetime !!!!!!
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-    if (mype.eq.0) print*,'-----------------------------------------------------------------------------'
-    if (mype.eq.0) write(*,*) 'Initialised Meta-info on metric:'
-    if (mype.eq.0) print*,'-----------------------------------------'
-    if (mype.eq.0) write(*,*) 'Using ', trim(coord), ' coordinates'
-    if (mype.eq.0 .and. space_is_diagonal) write(*,*) 'Space is diagonal'
-    if (mype.eq.0 .and. .not.space_is_diagonal) write(*,*) &
+    if (mype==0) print*,'-----------------------------------------------------------------------------'
+    if (mype==0) write(*,*) 'Initialised Meta-info on metric:'
+    if (mype==0) print*,'-----------------------------------------'
+    if (mype==0) write(*,*) 'Using ', trim(coordinates), ' coordinates'
+    if (mype==0 .and. space_is_diagonal) write(*,*) 'Space is diagonal'
+    if (mype==0 .and. .not.space_is_diagonal) write(*,*) &
        'Space is non-diagonal'
-    if (mype.eq.0) write(*,*) 'Sqrt(gamma) is analytic:', &
+    if (mype==0) write(*,*) 'Sqrt(gamma) is analytic:', &
        sqrtgamma_is_analytic
     ! The metric will only be filled as a ^NC x ^NC matrix
     ! For the induced metrics (surfaces), it is assumed that the missing entries
     ! are diagonal 1.  If this is not what you have in mind, you should run with
     ! 3 components.  
-    if (mype.eq.0.and.3.ne.3) write(*,*) &
+    if (mype==0.and.3.ne.3) write(*,*) &
        'Assuming left-out components are identity'
 
     ! print the shape of the metric to screen:
-    if (mype.eq.0) then
+    if (mype==0) then
        print*,'-----------------------------------------'
        write(*,*) 'These metric elements are zero:'
        do i=0,3
@@ -294,7 +294,7 @@ contains
     end if
     
     ! print the shape of the contravariant shift to screen:
-    if (mype.eq.0) then
+    if (mype==0) then
        print*,'-----------------------------------------'
        write(*,*) 'These shift-components are zero:'
        write(*,*) beta_is_zero(:)
@@ -302,7 +302,7 @@ contains
     end if
 
     ! print the shape of the metric derivatives to screen:
-    if (mype.eq.0) then
+    if (mype==0) then
        print*,'-----------------------------------------'
        write(*,*) 'These components of the metric derivative DgijDk are zero:'
        do k=1,3
@@ -317,7 +317,7 @@ contains
     end if
 
     ! print the shape of the shift derivatives:
-    if (mype.eq.0) then
+    if (mype==0) then
        print*,'-----------------------------------------'
        write(*,*) 'These elements of shift derivatives dbetaidj are zero:'
        do i=1,3
@@ -326,17 +326,19 @@ contains
        write(*,*) 'Number of non-zero elements:', nnonzero_dbetaidj
     end if
 
-    if (mype.eq.0) then
+    if (mype==0) then
        print*,'-----------------------------------------'
        write(*,*) 'These elements of the lapse derivative dalphadj are zero:'
        write(*,*) dalphadj_is_zero(:)
        write(*,*) 'Number of non-zero elements:', nnonzero_dalphadj
     end if
 
-    if (mype.eq.0) print*,'-----------------------------------------------------------------------------'
+    if (mype==0) print*,'-----------------------------------------------------------------------------'
     
   end subroutine init_metric
   !=============================================================================
+  
+  !horrendously inefficient, to fix
   subroutine raise3_point(x1,x2,x3,d,u)
    ${GPU_ROUTINE_SEQ()}$
     ! Takes a covariant three-vector at coordinate x^D with ndir components d (stands for down)
@@ -345,16 +347,16 @@ contains
 
     double precision, dimension(1:3), intent(in)    :: d
     double precision, dimension(1:3), intent(out)   :: u
-    double precision, intent(in)                      :: x1,x2,x3
+    double precision, intent(in)                    :: x1,x2,x3
     ! .. local ..
-    double precision, dimension(1:3,1:3) :: gammainv
-    integer                                  :: i, j
+    double precision, dimension(1:3,1:3)            :: gammainv
+    integer                                         :: i, j
     !-----------------------------------------------------------------------------
 
     ! Component-wise. Could be more efficient.
     do j=1,3
        do i=1,j
-          call get_gammainv_component(i,j,x1,x2,x3,gammainv(i,j))
+          call get_gammainv_component_numerical(i,j,x1,x2,x3,gammainv(i,j))
           if (i .ne. j) gammainv(j,i) = gammainv(i,j)
        end do
     end do
@@ -428,7 +430,7 @@ contains
 
 
 
-   subroutine square3u(x1,x2,x3,u,u2)
+    subroutine square3u(x1,x2,x3,u,u2)
     ${GPU_ROUTINE_SEQ()}$
     ! Optimised square b^2=b^i b_i for contravariant input
     ! three-vectors u
@@ -436,7 +438,7 @@ contains
 
     double precision, intent(in)             :: x1,x2,x3
     double precision, intent(in)             :: u(3)
-    double precision, intent(out)            :: u2(3)
+    double precision, intent(out)            :: u2
     ! .. local ..
     integer                                  :: i
     double precision                         :: g

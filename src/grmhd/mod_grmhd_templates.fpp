@@ -168,11 +168,14 @@
 #:def phys_init()
     !> Initialize the module
   subroutine phys_init()
+    use mod_metric
     use mod_global_parameters
     integer      :: idir
 
     call read_params(par_files)
     call phys_units()
+
+    call init_metric()
 
     phys_energy  = .true.
     phys_total_energy  = .true.
@@ -308,20 +311,34 @@
   !> limited to the bound v0 set by the conserved state.
   subroutine get_aux(u, mu, lfac, x, v_sqr, vel)
     use grmhd_con2prim
-
+    use mod_metric
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(in)  :: u(nw_phys)
+    real(dp)              :: xC(3)
     real(dp), intent(out) :: mu, lfac, x, v_sqr
     real(dp), intent(out) :: vel(3)
-    real(dp) :: d, tau
-    real(dp) :: s_sqr, b_sqr, s_dot_b, v0_sqr, v_rescale
+    real(dp)              :: d, tau
+    real(dp)              :: s_sqr, b_sqr, s_dot_b, v0_sqr, v_rescale
+    real(dp), dimension(3):: s_u, s_d, b_u
+    integer               :: i
 
-    s_sqr = u(iw_mom(1))**2 + u(iw_mom(2))**2 + u(iw_mom(3))**2
+    xC=[0.0d0, 0.0d0, 0.0d0]
 
-    b_sqr = u(iw_mag(1))**2 + u(iw_mag(2))**2 + u(iw_mag(3))**2
+    s_dot_b = 0.0d0
 
-    s_dot_b = u(iw_mom(1)) * u(iw_mag(1)) + u(iw_mom(2)) * u(iw_mag(2))& 
-             + u(iw_mom(3)) * u(iw_mag(3))
+    do i=1, 3
+      b_u(i) = u(iw_mag(i))
+
+      s_d(i) = u(iw_mom(i))
+
+      s_dot_b = s_dot_b + s_d(i)*b_u(i)
+    end do
+
+    call raise3_point(xC(1), xC(2), xC(3), s_d, s_u)
+
+    call square3u(xC(1), xC(2), xC(3), b_u, b_sqr)
+
+    s_sqr = s_u(1)*s_d(1) + s_u(2)*s_d(2) + s_u(3)*s_d(3) 
 
     d=u(iw_rho)
 
@@ -333,13 +350,11 @@
 
     x=1/(1 + mu*b_sqr/d) !(26)
 
-    vel(1)= mu*x *(u(iw_mom(1))/d + mu*s_dot_b*u(iw_mag(1))/d**2)
+    do i=1,3
+      vel(i)= mu*x *(s_u(i)/d + mu*s_dot_b*b_u(i)/d**2)
+    end do
 
-    vel(2)= mu*x *(u(iw_mom(2))/d + mu*s_dot_b*u(iw_mag(2))/d**2)
-
-    vel(3)= mu*x *(u(iw_mom(3))/d + mu*s_dot_b*u(iw_mag(3))/d**2)
-
-    v_sqr = vel(1)**2 + vel(2)**2 + vel(3)**2
+    call square3u(xC(1), xC(2), xC(3), vel, v_sqr)
 
     v0_sqr= s_sqr/(h0**2*d**2 + s_sqr)
 
@@ -380,22 +395,34 @@
 #:def to_primitive()
   subroutine to_primitive(u)
     use grmhd_con2prim, only: ideal_eos, synge_eos
-
+    use mod_metric
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
-    real(dp) :: d, x, tau, lfac
-    real(dp) :: mu
-    real(dp) :: vel(3)
-    real(dp) :: s_sqr, r_bar_sqr, q_bar, b_sqr, s_dot_b, eps, v_sqr
+    real(dp)                :: xC(3)
+    real(dp)                :: d, x, tau, lfac
+    real(dp)                :: mu
+    real(dp)                :: vel(3)
+    real(dp)                :: s_sqr, r_bar_sqr, q_bar, b_sqr, s_dot_b, eps, v_sqr
+    real(dp), dimension(3)  :: s_u, s_d, b_u
+    integer                 :: i 
+
+    xC=[0.0d0, 0.0d0, 0.0d0]
 
     call get_aux(u, mu, lfac, x, v_sqr, vel)
 
-    s_sqr = u(iw_mom(1))**2 + u(iw_mom(2))**2 + u(iw_mom(3))**2
+    do i=1, 3
+      b_u(i) = u(iw_mag(i))
 
-    b_sqr = u(iw_mag(1))**2 + u(iw_mag(2))**2 + u(iw_mag(3))**2
+      s_d(i) = u(iw_mom(i))
 
-    s_dot_b = u(iw_mom(1)) * u(iw_mag(1)) + u(iw_mom(2)) * u(iw_mag(2))& 
-             + u(iw_mom(3)) * u(iw_mag(3))
+      s_dot_b = s_dot_b + s_d(i)*b_u(i)
+    end do
+
+    call raise3_point(xC(1), xC(2), xC(3), s_d, s_u)
+
+    call square3u(xC(1), xC(2), xC(3), b_u, b_sqr)
+
+    s_sqr = s_u(1)*s_d(1) + s_u(2)*s_d(2) + s_u(3)*s_d(3) 
 
     d=u(iw_rho)
 
@@ -438,15 +465,45 @@
 
 #:def to_conservative()
   subroutine to_conservative(u)
+    use mod_metric
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp)                :: xC(3)
 
     real(dp)    ::  v_sqr, b_sqr, v_dot_b
 
     real(dp)    :: E_th, E, h, p, rho
+    real(dp), dimension(3)   :: v_u, v_d, b_u, b_d
+    integer                  :: i
 
+    xC = [0.0d0, 0.0d0, 0.0d0]
 
     u(lfac_) = sqrt(1+u(iw_mom(1))**2 + u(iw_mom(2))**2 + u(iw_mom(3))**2)
+
+    do i=1, 3
+      v_u(i) = u(iw_mom(i))/u(lfac_)
+
+      b_u(i) = u(iw_mag(i))
+    end do
+
+    call lower3_point(xC(1), xC(2), xC(3), v_u, v_d)
+
+    call lower3_point(xC(1), xC(2), xC(3), b_u, b_d)
+
+    b_sqr = 0.0d0
+
+    v_sqr = 0.0d0
+
+    v_dot_b = 0.0d0
+
+    do i=1,3
+      b_sqr = b_sqr + b_u(i)*b_d(i)
+
+      v_sqr = v_sqr + v_u(i)*v_d(i)
+
+      v_dot_b = v_dot_b + v_u(i)*b_d(i)
+    end do
+    
 
     if (grmhd_eos) then 
       p = u(iw_e)
@@ -462,17 +519,9 @@
 
     u(iw_rho)= u(iw_rho)*u(lfac_)
 
-    v_sqr = (u(iw_mom(1))**2 + u(iw_mom(2))**2 + u(iw_mom(3))**2)/u(lfac_)**2
-
-    b_sqr= u(iw_mag(1))**2 + u(iw_mag(2))**2 + u(iw_mag(3))**2
-
-    v_dot_b = (u(iw_mag(1))*u(iw_mom(1)) + u(iw_mag(2))*u(iw_mom(2)) + u(iw_mag(3))*u(iw_mom(3)))/u(lfac_)
-
-    u(iw_mom(1)) = (u(iw_rho)/u(mu_) + b_sqr)*u(iw_mom(1))/u(lfac_) - v_dot_b*u(iw_mag(1))
-
-    u(iw_mom(2)) = (u(iw_rho)/u(mu_) + b_sqr)*u(iw_mom(2))/u(lfac_) - v_dot_b*u(iw_mag(2))
-
-    u(iw_mom(3)) = (u(iw_rho)/u(mu_) + b_sqr)*u(iw_mom(3))/u(lfac_) - v_dot_b*u(iw_mag(3))
+    do i=1,3
+      u(iw_mom(i)) = (u(iw_rho)/u(mu_) + b_sqr)*v_d(i) - v_dot_b*b_d(i)
+    end do
 
     u(iw_e) = u(iw_rho)*(1 / u(mu_) - 1) - u(iw_e) + 0.5_dp*b_sqr * (1 + v_sqr)&
               - 0.5_dp*v_dot_b**2
@@ -494,7 +543,7 @@
 
     
     real(dp) :: v_u(3), s_d, tr_v(3), v_d(3)
-    real(dp) :: v_sqr, b_sqr, v_dot_b, b_u, b_d
+    real(dp) :: v_sqr, b_sqr, v_dot_b, b_u(3), b_d(3)
     real(dp) :: alpha, beta(3)
     integer  :: i
     real(dp) :: rho, mu, lfac, tau, p
@@ -546,7 +595,7 @@
     tau = rho * lfac / mu - p + 0.5d0*(b_sqr*(1 + v_sqr) - v_dot_b**2) - rho * lfac
 
     ! energy flux
-    flux(iw_e) = tau * tr_v(flux_dim) + alpha * (p + 0.5d0(b_sqr/lfac**2 + v_dot_b**2))*v_u(flux_dim) - alpha * v_dot_b * b_u(flux_dim)
+    flux(iw_e) = tau * tr_v(flux_dim) + alpha * (p + 0.5d0*(b_sqr/lfac**2 + v_dot_b**2))*v_u(flux_dim) - alpha * v_dot_b * b_u(flux_dim)
 
     
 
@@ -580,26 +629,41 @@
 #:def get_cmax()
 !> Returns maximum local signal speed from primitive state u in direction flux_dim;
 !> used in LLF/TVDLF flux estimation.
-pure function get_cmax(u, x, flux_dim) result(wC)
+function get_cmax(u, x, flux_dim) result(wC)
+  use mod_metric
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(in)  :: u(nw_phys)
   real(dp), intent(in)  :: x(1:ndim)
   integer, intent(in)   :: flux_dim
 
-  real(dp) :: rhoh, b_sqr, c_s_sqr, small_b_sqr, v_dot_b, v_a_sqr
+  real(dp) :: rhoh, b_sqr, c_s_sqr, small_b_sqr, v_dot_b, v_a_sqr, v_sqr
   real(dp) :: cms_sqr
   real(dp) :: A, B, C, root
   real(dp) :: cmax, cmin
+  real(dp) :: v_u(3), v_d(3), b_u(3)
+  real(dp) :: alpha, beta, gamma
+  integer  :: i
 
   real(dp) :: wC
+  
 
   rhoh = u(iw_rho) /u(mu_) /u(lfac_)
   
   c_s_sqr = grmhd_gamma*u(iw_e)/rhoh
 
-  b_sqr = u(iw_mag(1))**2 + u(iw_mag(2))**2 + u(iw_mag(3))**2
+  do i=1, 3
+    b_u(i)=u(iw_mag(i))
 
-  v_dot_b = (u(iw_mag(1))*u(iw_mom(1)) + u(iw_mag(2))*u(iw_mom(2)) + u(iw_mag(3))*u(iw_mom(3)))/u(lfac_)
+    v_u(i)=u(iw_mom(1))/u(lfac_)
+  end do
+
+  call square3u(x(1), x(2), x(3), b_u, b_sqr)
+
+  call lower3_point(x(1), x(2), x(3), v_u, v_d)
+
+  v_dot_b = b_u(1)*v_d(1) + b_u(2)*v_d(2) + b_u(3)*v_d(3) 
+
+  v_sqr = v_u(1)*v_d(1) + v_u(2)*v_d(2) + v_u(3)*v_d(3) 
 
   small_b_sqr = b_sqr/u(lfac_)**2 + v_dot_b**2
 
@@ -609,17 +673,23 @@ pure function get_cmax(u, x, flux_dim) result(wC)
 
   cms_sqr = min(cms_sqr, 1.0d0)
 
-  A = u(lfac_)**2 - (u(lfac_)**2 - 1)*cms_sqr
+  A = 1 - cms_sqr*v_sqr
 
-  B = 2*u(lfac_) * u(iw_mom(flux_dim)) * (1-cms_sqr)
+  B =  (1-cms_sqr)*v_u(flux_dim)
 
-  C = u(iw_mom(flux_dim))**2 - (1 + u(iw_mom(flux_dim))**2)*cms_sqr
+  call get_g_component(flux_dim, flux_dim, x(1), x(2), x(3), gamma)
 
-  root = sqrt(max(B**2 - 4*A*C, 0.0d0))
+  root = cms_sqr*(1 - v_sqr)*( A*gamma - (1-cms_sqr)*v_u(flux_dim)**2)
 
-  cmax = (B + root)/(2*A)
+  root = sqrt(max(root, 0.0d0))
 
-  cmin = (B - root)/(2*A)
+  call get_alpha(x(1), x(2), x(3), alpha)
+
+  call get_beta(flux_dim, x(1), x(2), x(3), beta)
+
+  cmax = alpha*(B + root)/A - beta
+
+  cmin = alpha*(B - root)/A - beta
 
   ! Limit by speed of light
   cmin = max(cmin, - 1.0d0)
@@ -629,7 +699,6 @@ pure function get_cmax(u, x, flux_dim) result(wC)
 
   wC = max(abs(cmin), abs(cmax))
 
-  ! wC=1
 
 end function get_cmax
 #:enddef  

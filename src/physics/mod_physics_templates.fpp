@@ -6,4 +6,5 @@
 #:include "../srhd/mod_srhd_templates.fpp"
 #:include "../srmhd/mod_srmhd_templates.fpp"
 #:include "../rho/mod_rho_templates.fpp"
+#:include "../grmhd/mod_grmhd_templates.fpp"
 #:endmute
