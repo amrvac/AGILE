@@ -267,73 +267,73 @@ contains
 !!!!!! Done collecting information on spacetime !!!!!!
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-    if (mype==0) print*,'-----------------------------------------------------------------------------'
-    if (mype==0) write(*,*) 'Initialised Meta-info on metric:'
-    if (mype==0) print*,'-----------------------------------------'
-    if (mype==0) write(*,*) 'Using ', trim(coordinates), ' coordinates'
-    if (mype==0 .and. space_is_diagonal) write(*,*) 'Space is diagonal'
-    if (mype==0 .and. .not.space_is_diagonal) write(*,*) &
-       'Space is non-diagonal'
-    if (mype==0) write(*,*) 'Sqrt(gamma) is analytic:', &
-       sqrtgamma_is_analytic
-    ! The metric will only be filled as a ^NC x ^NC matrix
-    ! For the induced metrics (surfaces), it is assumed that the missing entries
-    ! are diagonal 1.  If this is not what you have in mind, you should run with
-    ! 3 components.  
-    if (mype==0.and.3.ne.3) write(*,*) &
-       'Assuming left-out components are identity'
+   !  if (mype==0) print*,'-----------------------------------------------------------------------------'
+   !  if (mype==0) write(*,*) 'Initialised Meta-info on metric:'
+   !  if (mype==0) print*,'-----------------------------------------'
+   !  if (mype==0) write(*,*) 'Using ', trim(coordinates), ' coordinates'
+   !  if (mype==0 .and. space_is_diagonal) write(*,*) 'Space is diagonal'
+   !  if (mype==0 .and. .not.space_is_diagonal) write(*,*) &
+   !     'Space is non-diagonal'
+   !  if (mype==0) write(*,*) 'Sqrt(gamma) is analytic:', &
+   !     sqrtgamma_is_analytic
+   !  ! The metric will only be filled as a ^NC x ^NC matrix
+   !  ! For the induced metrics (surfaces), it is assumed that the missing entries
+   !  ! are diagonal 1.  If this is not what you have in mind, you should run with
+   !  ! 3 components.  
+   !  if (mype==0.and.3.ne.3) write(*,*) &
+   !     'Assuming left-out components are identity'
 
-    ! print the shape of the metric to screen:
-    if (mype==0) then
-       print*,'-----------------------------------------'
-       write(*,*) 'These metric elements are zero:'
-       do i=0,3
-          write(*,*) g_is_zero(i,:)
-       end do
-       write(*,*) 'Number of non-zero elements:', nnonzero_metric
-    end if
+   !  ! print the shape of the metric to screen:
+   !  if (mype==0) then
+   !     print*,'-----------------------------------------'
+   !     write(*,*) 'These metric elements are zero:'
+   !     do i=0,3
+   !        write(*,*) g_is_zero(i,:)
+   !     end do
+   !     write(*,*) 'Number of non-zero elements:', nnonzero_metric
+   !  end if
     
-    ! print the shape of the contravariant shift to screen:
-    if (mype==0) then
-       print*,'-----------------------------------------'
-       write(*,*) 'These shift-components are zero:'
-       write(*,*) beta_is_zero(:)
-       write(*,*) 'Number of non-zero elements:', nnonzero_beta
-    end if
+   !  ! print the shape of the contravariant shift to screen:
+   !  if (mype==0) then
+   !     print*,'-----------------------------------------'
+   !     write(*,*) 'These shift-components are zero:'
+   !     write(*,*) beta_is_zero(:)
+   !     write(*,*) 'Number of non-zero elements:', nnonzero_beta
+   !  end if
 
-    ! print the shape of the metric derivatives to screen:
-    if (mype==0) then
-       print*,'-----------------------------------------'
-       write(*,*) 'These components of the metric derivative DgijDk are zero:'
-       do k=1,3
-       print*,'-----------'
-       write(*,*) 'k=',k
-          do i=1,3
-             write(*,*) dgdk_is_zero(i,:,k)
-          end do
-       end do
-       print*,'-----------'
-       write(*,*) 'Number of non-zero elements:', nnonzero_dgdk
-    end if
+   !  ! print the shape of the metric derivatives to screen:
+   !  if (mype==0) then
+   !     print*,'-----------------------------------------'
+   !     write(*,*) 'These components of the metric derivative DgijDk are zero:'
+   !     do k=1,3
+   !     print*,'-----------'
+   !     write(*,*) 'k=',k
+   !        do i=1,3
+   !           write(*,*) dgdk_is_zero(i,:,k)
+   !        end do
+   !     end do
+   !     print*,'-----------'
+   !     write(*,*) 'Number of non-zero elements:', nnonzero_dgdk
+   !  end if
 
-    ! print the shape of the shift derivatives:
-    if (mype==0) then
-       print*,'-----------------------------------------'
-       write(*,*) 'These elements of shift derivatives dbetaidj are zero:'
-       do i=1,3
-          write(*,*) dbetaidj_is_zero(i,:)
-       end do
-       write(*,*) 'Number of non-zero elements:', nnonzero_dbetaidj
-    end if
+   !  ! print the shape of the shift derivatives:
+   !  if (mype==0) then
+   !     print*,'-----------------------------------------'
+   !     write(*,*) 'These elements of shift derivatives dbetaidj are zero:'
+   !     do i=1,3
+   !        write(*,*) dbetaidj_is_zero(i,:)
+   !     end do
+   !     write(*,*) 'Number of non-zero elements:', nnonzero_dbetaidj
+   !  end if
 
-    if (mype==0) then
-       print*,'-----------------------------------------'
-       write(*,*) 'These elements of the lapse derivative dalphadj are zero:'
-       write(*,*) dalphadj_is_zero(:)
-       write(*,*) 'Number of non-zero elements:', nnonzero_dalphadj
-    end if
+   !  if (mype==0) then
+   !     print*,'-----------------------------------------'
+   !     write(*,*) 'These elements of the lapse derivative dalphadj are zero:'
+   !     write(*,*) dalphadj_is_zero(:)
+   !     write(*,*) 'Number of non-zero elements:', nnonzero_dalphadj
+   !  end if
 
-    if (mype==0) print*,'-----------------------------------------------------------------------------'
+   !  if (mype==0) print*,'-----------------------------------------------------------------------------'
     
   end subroutine init_metric
   !=============================================================================
@@ -383,7 +383,7 @@ contains
   end subroutine raise3_point
 
 
-   subroutine lower3_point(x1,x2,x3,u,d)
+ pure  subroutine lower3_point(x1,x2,x3,u,d)
          ${GPU_ROUTINE_SEQ()}$
         ! Takes a contravariant three-vector at coordinate x^D with ndir components u (stands for up)
         ! and returns the covariant one d with ndir components (d stands for down)
@@ -430,7 +430,7 @@ contains
 
 
 
-    subroutine square3u(x1,x2,x3,u,u2)
+   pure subroutine square3u(x1,x2,x3,u,u2)
     ${GPU_ROUTINE_SEQ()}$
     ! Optimised square b^2=b^i b_i for contravariant input
     ! three-vectors u
@@ -457,6 +457,7 @@ contains
          call get_g_component(1,2, x1,x2,x3, g)
          u2 = u2 + 2.0d0 * g * u(1)*u(2)
     endif
+    
     if (.not. g_is_zero(1,3)) then
          call get_g_component(1,3, x1,x2,x3, g)
          u2 = u2 + 2.0d0 * g * u(1)*u(3)

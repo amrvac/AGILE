@@ -410,6 +410,8 @@
 
     call get_aux(u, mu, lfac, x, v_sqr, vel)
 
+    s_dot_b = 0.0d0
+
     do i=1, 3
       b_u(i) = u(iw_mag(i))
 
@@ -470,36 +472,41 @@
     real(dp), intent(inout) :: u(nw_phys)
     real(dp)                :: xC(3)
 
-    real(dp)    ::  v_sqr, b_sqr, v_dot_b
+    real(dp)    ::  v_sqr, b_sqr, v_dot_b, v4_sqr
 
     real(dp)    :: E_th, E, h, p, rho
-    real(dp), dimension(3)   :: v_u, v_d, b_u, b_d
+    real(dp), dimension(3)   :: v_u, v_d, b_u, b_d, v4_u, v4_d
     integer                  :: i
 
     xC = [0.0d0, 0.0d0, 0.0d0]
 
-    u(lfac_) = sqrt(1+u(iw_mom(1))**2 + u(iw_mom(2))**2 + u(iw_mom(3))**2)
-
+    
     do i=1, 3
-      v_u(i) = u(iw_mom(i))/u(lfac_)
+      v4_u(i) = u(iw_mom(i))
 
       b_u(i) = u(iw_mag(i))
     end do
 
-    call lower3_point(xC(1), xC(2), xC(3), v_u, v_d)
+    call lower3_point(xC(1), xC(2), xC(3), v4_u, v4_d)
+
+    v4_sqr = v4_u(1)*v4_d(1) + v4_u(2)*v4_d(2) + v4_u(3)*v4_d(3)
+
+    u(lfac_) = sqrt(1 + v4_sqr)
 
     call lower3_point(xC(1), xC(2), xC(3), b_u, b_d)
 
-    b_sqr = 0.0d0
+    v_d = v4_d/u(lfac_)
 
-    v_sqr = 0.0d0
+    v_u = v4_u/u(lfac_)
+
+    v_sqr = v4_sqr/u(lfac_)**2
+
+    b_sqr = 0.0d0
 
     v_dot_b = 0.0d0
 
     do i=1,3
       b_sqr = b_sqr + b_u(i)*b_d(i)
-
-      v_sqr = v_sqr + v_u(i)*v_d(i)
 
       v_dot_b = v_dot_b + v_u(i)*b_d(i)
     end do
@@ -542,11 +549,11 @@
     real(dp), intent(out) :: flux(nw_flux)
 
     
-    real(dp) :: v_u(3), s_d, tr_v(3), v_d(3)
+    real(dp) :: v_u(3), s_d, tr_v, v_d(3), s_u
     real(dp) :: v_sqr, b_sqr, v_dot_b, b_u(3), b_d(3)
-    real(dp) :: alpha, beta(3)
+    real(dp) :: alpha, beta
     integer  :: i
-    real(dp) :: rho, mu, lfac, tau, p
+    real(dp) :: rho, mu, lfac, tau, p, small_b_sqr
 
     
     rho = u(iw_rho)
@@ -559,26 +566,26 @@
 
 
     call get_alpha(xC(1), xC(2), xC(3), alpha)
+
+    call get_beta(flux_dim, xC(1), xC(2), xC(3), beta)
     
     do i=1, 3
-      call get_beta(i, xC(1), xC(2), xC(3), beta(i))
-
       v_u(i) = u(iw_mom(i)) / u(lfac_)
-
-      tr_v(i) = alpha*v_u(i) - beta(i)
 
       b_u(i) = u(iw_mag(i))
     end do
+
+    tr_v = alpha*v_u(flux_dim) - beta
 
     call lower3_point(xC(1), xC(2), xC(3), v_u, v_d)
 
     call lower3_point(xC(1), xC(2), xC(3), b_u, b_d)
 
-    v_dot_b = 0
+    v_dot_b = 0.0d0
 
-    b_sqr = 0
+    b_sqr = 0.0d0
 
-    v_sqr = 0
+    v_sqr = 0.0d0
 
     do i=1, 3
       v_dot_b = v_dot_b + v_u(i)*b_d(i)
@@ -590,34 +597,37 @@
 
 
     ! density flux
-    flux(iw_rho) = rho * lfac * tr_v(flux_dim)
+    flux(iw_rho) = rho * lfac * tr_v
 
     tau = rho * lfac / mu - p + 0.5d0*(b_sqr*(1 + v_sqr) - v_dot_b**2) - rho * lfac
 
     ! energy flux
-    flux(iw_e) = tau * tr_v(flux_dim) + alpha * (p + 0.5d0*(b_sqr/lfac**2 + v_dot_b**2))*v_u(flux_dim) - alpha * v_dot_b * b_u(flux_dim)
+    flux(iw_e) = tau * tr_v + alpha * (p + 0.5d0*(b_sqr/lfac**2 + v_dot_b**2))*v_u(flux_dim) - alpha * v_dot_b * b_u(flux_dim)
 
     
+    small_b_sqr = b_sqr/lfac**2 + v_dot_b**2
 
+    s_u = (rho / mu * lfac + b_sqr) * v_u(flux_dim) - v_dot_b * b_u(flux_dim)
 
     do i=1, 3
-      s_d = (rho / mu * lfac + b_sqr) * v_d(i) - v_dot_b * b_d(i)
 
+      s_d = (rho / mu * lfac + b_sqr) * v_d(i) - v_dot_b * b_d(i)
       ! momentum flux 
-      flux(iw_mom(i)) = s_d*tr_v(flux_dim) - alpha * b_u(flux_dim) * (b_d(i) + v_dot_b * v_d(i))/lfac**2
+      !flux(iw_mom(i)) = s_d*tr_v(flux_dim) - alpha * b_u(flux_dim) * (b_d(i) + v_dot_b * v_d(i))/lfac**2
+      flux(iw_mom(i)) = alpha*(s_u*v_d(i) - b_u(i)*b_d(flux_dim)/lfac**2 - v_dot_b*v_u(flux_dim)*b_u(i)) - s_d*beta
 
       ! magnetic flux 
-      flux(iw_mag(i)) = v_u(flux_dim) * b_u(i) - v_u(i) * b_u(flux_dim) - b_u(flux_dim)*beta(i)
+      flux(iw_mag(i)) = v_u(flux_dim) * b_u(i) - v_u(i) * b_u(flux_dim) - b_u(flux_dim)*beta
 
     end do
 
-    flux(iw_mom(flux_dim)) = flux(iw_mom(flux_dim)) + p + 0.5_dp*(b_sqr/lfac**2 + v_dot_b**2)
+    flux(iw_mom(flux_dim)) = flux(iw_mom(flux_dim)) + alpha*(p + 0.5_dp*(small_b_sqr))
 
-    flux(psi_)=cmax_global**2*(alpha*b_u(flux_dim) - beta(flux_dim)*u(psi_))
+    flux(psi_)=cmax_global**2*(alpha*b_u(flux_dim) - beta*u(psi_))
 
     #:if defined('N_TRACER')
     #:for i in range(1, N_TRACER_+1)
-      flux(tracer(${i}$)) = u(tracer(${i}$)) * tr_v(flux_dim)
+      flux(tracer(${i}$)) = u(tracer(${i}$)) * tr_v
     #:endfor
     #:endif
 
@@ -654,7 +664,7 @@ function get_cmax(u, x, flux_dim) result(wC)
   do i=1, 3
     b_u(i)=u(iw_mag(i))
 
-    v_u(i)=u(iw_mom(1))/u(lfac_)
+    v_u(i)=u(iw_mom(i))/u(lfac_)
   end do
 
   call square3u(x(1), x(2), x(3), b_u, b_sqr)
@@ -677,7 +687,7 @@ function get_cmax(u, x, flux_dim) result(wC)
 
   B =  (1-cms_sqr)*v_u(flux_dim)
 
-  call get_g_component(flux_dim, flux_dim, x(1), x(2), x(3), gamma)
+  call get_gammainv_component_numerical(flux_dim, flux_dim, x(1), x(2), x(3), gamma)
 
   root = cms_sqr*(1 - v_sqr)*( A*gamma - (1-cms_sqr)*v_u(flux_dim)**2)
 
@@ -768,11 +778,23 @@ end subroutine addsource_local
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
     real(dp) :: p, rho, E, h
+    real(dp) :: v4_u(3), v4_sqr
+    real(dp) :: xC(3)
+    integer  :: i
+
+    xC=[0.0d0,0.0d0,0.0d0]
 
     u(iw_rho) = max(u(iw_rho), grmhd_small_density)
     u(iw_e)   = max(u(iw_e),   grmhd_small_pressure)
 
-    u(lfac_) = sqrt(1+u(iw_mom(1))**2 + u(iw_mom(2))**2 + u(iw_mom(3))**2)
+    do i=1, 3
+      v4_u(i) = u(iw_mom(i))
+    end do
+
+    call square3u(xC(1), xC(2), xC(3), v4_u, v4_sqr)
+
+    u(lfac_) = sqrt(1 + v4_sqr)
+
     if (grmhd_eos) then 
         p = u(iw_e)
         rho = u(iw_rho)
@@ -802,68 +824,9 @@ subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
   
 
   !left state 
-  rhoh = uL(iw_rho) /uL(mu_) /uL(lfac_)
-  
-  c_s_sqr = grmhd_gamma*uL(iw_e)/rhoh
-
-  b_sqr = uL(iw_mag(1))**2 + uL(iw_mag(2))**2 + uL(iw_mag(3))**2
-
-  v_dot_b = (uL(iw_mag(1))*uL(iw_mom(1)) + uL(iw_mag(2))*uL(iw_mom(2)) + uL(iw_mag(3))*uL(iw_mom(3)))/uL(lfac_)
-
-  small_b_sqr = b_sqr/uL(lfac_)**2 + v_dot_b**2
-
-  v_a_sqr = small_b_sqr/(small_b_sqr + rhoh)
-
-  cms_sqr = v_a_sqr + c_s_sqr - v_a_sqr*c_s_sqr
-
-  cms_sqr = min(cms_sqr, 1.0d0)
-
-  A = uL(lfac_)**2 - (uL(lfac_)**2 - 1)*cms_sqr
-
-  B = 2*uL(lfac_) * uL(iw_mom(flux_dim)) * (1-cms_sqr)
-
-  C = uL(iw_mom(flux_dim))**2 - (1 + uL(iw_mom(flux_dim))**2)*cms_sqr
-
-  root = sqrt(max(B**2 - 4*A*C, 0.0d0))
-
-  cmaxL = (B + root)/(2*A)
-
-  cminL = (B - root)/(2*A)
-
+  wL = get_cmax(uL, xC, flux_dim)
   !right state
-  rhoh = uR(iw_rho) /uR(mu_) /uR(lfac_)
-  
-  c_s_sqr = grmhd_gamma*uR(iw_e)/rhoh
-
-  b_sqr = uR(iw_mag(1))**2 + uR(iw_mag(2))**2 + uR(iw_mag(3))**2
-
-  v_dot_b = (uR(iw_mag(1))*uR(iw_mom(1)) + uR(iw_mag(2))*uR(iw_mom(2)) + uR(iw_mag(3))*uR(iw_mom(3)))/uR(lfac_)
-
-  small_b_sqr = b_sqr/uR(lfac_)**2 + v_dot_b**2
-
-  v_a_sqr = small_b_sqr/(small_b_sqr + rhoh)
-
-  cms_sqr = v_a_sqr + c_s_sqr - v_a_sqr*c_s_sqr
-
-  A = uR(lfac_)**2 - (uR(lfac_)**2 - 1)*cms_sqr
-
-  B = 2*uR(lfac_) * uR(iw_mom(flux_dim)) * (1-cms_sqr)
-
-  C = uR(iw_mom(flux_dim))**2 - (1 + uR(iw_mom(flux_dim))**2)*cms_sqr
-
-  root = sqrt(max(B**2 - 4*A*C, 0.0d0))
-
-  cmaxR = (B + root)/(2*A)
-
-  cminR = (B - root)/(2*A)
-
-
-  wL = min(cminL, cminR)
-
-  wR = max(cmaxL, cmaxR)
-
-  wL = min(max(wL, -1.0_dp), 1.0_dp)
-  wR = min(max(wR, -1.0_dp), 1.0_dp)
+  wR = get_cmax(uR, xC, flux_dim)
 
 end subroutine estimate_speeds_minmax
 #:enddef

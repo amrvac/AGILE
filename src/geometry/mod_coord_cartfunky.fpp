@@ -28,7 +28,7 @@
 
   subroutine init_coord()
 
-   coordpar(beta1_) = 0.4
+   coordpar(beta1_) = 0.4d0
    coordpar(beta2_) = 0
    coordpar(beta3_) = 0
    coordpar(g11_) = 4
@@ -119,7 +119,7 @@
 
   end subroutine get_beta
   !=============================================================================
-   subroutine get_g_component(iin,jin,x1,x2,x3,g,iszero,dgdk_iszero,dgdk,kdir)
+pure subroutine get_g_component(iin,jin,x1,x2,x3,g,iszero,dgdk_iszero,dgdk,kdir)
     ${GPU_ROUTINE_SEQ()}$
 
     ! This is at the heart of the scheme: Set the (spatial) metric components here
@@ -138,9 +138,9 @@
     ! .. local ..
     integer                                  :: i,j
     !-----------------------------------------------------------------------------
-    if(present(dgdk) .and. .not. present(kdir) .or. present(dgdk_iszero) &
-       .and. .not. present(kdir)) call mpistop("get_g_component: derivatives &
-       requested without &direction or output-slot given.")
+    !if(present(dgdk) .and. .not. present(kdir) .or. present(dgdk_iszero) &
+    !   .and. .not. present(kdir)) call mpistop("get_g_component: derivatives &
+    !  requested without &direction or output-slot given.")
 
     ! metric is symmetric: swap indices if needed:
     ! User needs only to provide values for i<=j (upper triangle).  
@@ -166,6 +166,7 @@
 
     if (present(dgdk)) dgdk = 0.0d0
     if(present(dgdk_iszero)) dgdk_iszero = .true.
+    if (present(kdir)) continue
 
   end subroutine get_g_component
 #:enddef
