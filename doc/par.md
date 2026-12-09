@@ -35,6 +35,11 @@ the parameters are described in the corresponding modules:
 * `bd_list` (VTK input for [data-driven boundaries](#par_bc_data))
 * `rh_list` (random heating, for a case that calls it from its `mod_usr`;
   see `mod_random_heating`)
+* `coord_list` (the metric of the `grmhd` coordinates, read by `init_coord`;
+  for `coordinates = 'cartfunky'` the constant lapse `coord_alpha`, shift
+  `coord_beta1..3` and diagonal spatial metric `coord_g11`, `coord_g22`,
+  `coord_g33`, defaulting to flat space; see
+  `src/geometry/mod_coord_cartfunky.fpp`)
 
 ## An example for a namelist
 

@@ -9,15 +9,20 @@
   character*20                   :: coordinates
   logical                        :: init_from_g4 = .false.  ! We don't provide the four-metric
 
-  ! Migrating to have coordinate-specific constants here.
-   integer, parameter                   :: ncoordpar = 7
-   double precision, public             :: coordpar(ncoordpar) 
-   ${GPU_DECLARE_CREATE('coordpar')}$
-
-
-    integer,parameter, public                    :: beta1_=1, beta2_=2, beta3_=3, &
-       g11_=4, g22_=5, g33_=6, alpha_=7
-   ${GPU_DECLARE_COPYIN('beta1_,beta2_,beta3_,g11_,g22_,g33_,alpha_')}$
+  ! Constant 3+1 metric of 'cartfunky', set in &coord_list (read by
+  ! init_coord). The defaults are flat space in Cartesian coordinates.
+  !> Lapse alpha
+  double precision, public :: coord_alpha = 1.0d0
+  !> Contravariant shift vector beta^i
+  double precision, public :: coord_beta1 = 0.0d0
+  double precision, public :: coord_beta2 = 0.0d0
+  double precision, public :: coord_beta3 = 0.0d0
+  !> Diagonal of the spatial metric gamma_ii (the off-diagonal elements are zero)
+  double precision, public :: coord_g11 = 1.0d0
+  double precision, public :: coord_g22 = 1.0d0
+  double precision, public :: coord_g33 = 1.0d0
+  ${GPU_DECLARE_CREATE('coord_alpha, coord_beta1, coord_beta2, coord_beta3')}$
+  ${GPU_DECLARE_CREATE('coord_g11, coord_g22, coord_g33')}$
 
     
 #:enddef
@@ -27,17 +32,36 @@
 #:def coord_funcs()
 
   subroutine init_coord()
+    use mod_global_parameters, only: par_files
 
-   coordpar(beta1_) = 0
-   coordpar(beta2_) = 0
-   coordpar(beta3_) = 0
-   coordpar(g11_) = 1
-   coordpar(g22_) = 1
-   coordpar(g33_) = 1
-   coordpar(alpha_) = 1
-   ${GPU_UPDATE_DEVICE('coordpar')}$
+    call read_coord_params(par_files)
 
   end subroutine init_coord
+  !=============================================================================
+  !> Read &coord_list from the par files and copy the metric to the device.
+  !> Parameters not given keep their defaults (flat space).
+  subroutine read_coord_params(files)
+    use mod_global_parameters, only: unitpar
+    character(len=*), intent(in) :: files(:)
+    integer                      :: n
+
+    namelist /coord_list/ coord_alpha, coord_beta1, coord_beta2, coord_beta3, &
+       coord_g11, coord_g22, coord_g33
+
+    do n = 1, size(files)
+       open(unitpar, file=trim(files(n)), status="old")
+       read(unitpar, coord_list, end=111)
+111    close(unitpar)
+    end do
+
+    if (coord_alpha <= 0.0d0) call mpistop("coord_list: coord_alpha must be positive")
+    if (coord_g11 <= 0.0d0 .or. coord_g22 <= 0.0d0 .or. coord_g33 <= 0.0d0) &
+       call mpistop("coord_list: coord_g11, coord_g22, coord_g33 must be positive")
+
+    ${GPU_UPDATE_DEVICE('coord_alpha, coord_beta1, coord_beta2, coord_beta3')}$
+    ${GPU_UPDATE_DEVICE('coord_g11, coord_g22, coord_g33')}$
+
+  end subroutine read_coord_params
 
 
   !=============================================================================
@@ -81,7 +105,7 @@
        derivatives requested without direction or output-slot given.")
 
 
-    alpha = coordpar(alpha_)
+    alpha = coord_alpha
 
     if(present(iszero)) iszero = .false.
     if (present(dalphadj_iszero)) dalphadj_iszero = .true.
@@ -110,7 +134,14 @@
        (dbetaidj_iszero) .and. .not. present(jdir)) call mpistop("get_beta: &
        derivatives requested &without direction or output-slot given.")
 
-    beta = coordpar(idir)
+    select case (idir)
+    case (1)
+       beta = coord_beta1
+    case (2)
+       beta = coord_beta2
+    case default
+       beta = coord_beta3
+    end select
 
     if(present(iszero)) iszero = .false.
     ! \partial_j \beta^i
@@ -154,7 +185,14 @@ pure subroutine get_g_component(iin,jin,x1,x2,x3,g,iszero,dgdk_iszero,dgdk,kdir)
     if (i==j) then
        if(present(iszero)) iszero = .false.
 
-       g = coordpar(beta3_+i)
+       select case (i)
+       case (1)
+          g = coord_g11
+       case (2)
+          g = coord_g22
+       case default
+          g = coord_g33
+       end select
  
     else
        if(present(iszero)) iszero = .true.
