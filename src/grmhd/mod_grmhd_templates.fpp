@@ -775,6 +775,7 @@ end subroutine addsource_local
   !> numerator, so a positive grmhd_small_pressure is the useful
   !> configuration. Unlike srhd's, these floors are not read by con2prim.
   pure subroutine fix_prim_state(u)
+    use mod_metric
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
     real(dp) :: p, rho, E, h

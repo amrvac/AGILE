@@ -28,13 +28,13 @@
 
   subroutine init_coord()
 
-   coordpar(beta1_) = 0.4d0
+   coordpar(beta1_) = 0
    coordpar(beta2_) = 0
    coordpar(beta3_) = 0
-   coordpar(g11_) = 4
-   coordpar(g22_) = 9
+   coordpar(g11_) = 1
+   coordpar(g22_) = 1
    coordpar(g33_) = 1
-   coordpar(alpha_) = 2
+   coordpar(alpha_) = 1
    ${GPU_UPDATE_DEVICE('coordpar')}$
 
   end subroutine init_coord

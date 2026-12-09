@@ -430,7 +430,7 @@ contains
 
 
 
-   pure subroutine square3u(x1,x2,x3,u,u2)
+ pure subroutine square3u(x1,x2,x3,u,u2)
     ${GPU_ROUTINE_SEQ()}$
     ! Optimised square b^2=b^i b_i for contravariant input
     ! three-vectors u
