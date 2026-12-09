@@ -551,7 +551,7 @@
     
     real(dp) :: v_u(3), s_d, tr_v, v_d(3), s_u
     real(dp) :: v_sqr, b_sqr, v_dot_b, b_u(3), b_d(3)
-    real(dp) :: alpha, beta
+    real(dp) :: alpha, beta, beta_u(3)
     integer  :: i
     real(dp) :: rho, mu, lfac, tau, p, small_b_sqr
 
@@ -567,8 +567,11 @@
 
     call get_alpha(xC(1), xC(2), xC(3), alpha)
 
-    call get_beta(flux_dim, xC(1), xC(2), xC(3), beta)
-    
+    do i=1, 3
+      call get_beta(i, xC(1), xC(2), xC(3), beta_u(i))
+    end do
+    beta = beta_u(flux_dim)
+
     do i=1, 3
       v_u(i) = u(iw_mom(i)) / u(lfac_)
 
@@ -612,12 +615,16 @@
     do i=1, 3
 
       s_d = (rho / mu * lfac + b_sqr) * v_d(i) - v_dot_b * b_d(i)
-      ! momentum flux 
-      !flux(iw_mom(i)) = s_d*tr_v(flux_dim) - alpha * b_u(flux_dim) * (b_d(i) + v_dot_b * v_d(i))/lfac**2
-      flux(iw_mom(i)) = alpha*(s_u*v_d(i) - b_u(i)*b_d(flux_dim)/lfac**2 - v_dot_b*v_u(flux_dim)*b_u(i)) - s_d*beta
+      ! momentum flux alpha W^d_i - beta^d S_i without the pressure term
+      ! (added below), with W^d_i = S_i v^d - B^d B_i/lfac^2 - (v.B) B^d v_i
+      ! and S_i v^d - (v.B) B^d v_i = S^d v_i - (v.B) v^d B_i
+      flux(iw_mom(i)) = alpha*(s_u*v_d(i) - b_u(flux_dim)*b_d(i)/lfac**2 &
+         - v_dot_b*v_u(flux_dim)*b_d(i)) - s_d*beta
 
-      ! magnetic flux 
-      flux(iw_mag(i)) = v_u(flux_dim) * b_u(i) - v_u(i) * b_u(flux_dim) - b_u(flux_dim)*beta
+      ! magnetic flux V^d B^i - V^i B^d, with the transport velocity
+      ! V^i = alpha v^i - beta^i (zero for i = flux_dim)
+      flux(iw_mag(i)) = (alpha*v_u(flux_dim) - beta)*b_u(i) &
+         - (alpha*v_u(i) - beta_u(i))*b_u(flux_dim)
 
     end do
 
@@ -637,28 +644,28 @@
 
 
 #:def get_cmax()
-!> Returns maximum local signal speed from primitive state u in direction flux_dim;
-!> used in LLF/TVDLF flux estimation.
-function get_cmax(u, x, flux_dim) result(wC)
+!> Slowest and fastest characteristic speeds lambda_-, lambda_+ (coordinate
+!> speeds) of the primitive state u in direction flux_dim (paper Eqs. 69-72):
+!> lambda = alpha lambda' - beta^d, where the special-relativistic lambda' is
+!> limited by the light cone, |lambda'| <= sqrt(gamma^dd), before the gauge
+!> is applied.
+subroutine get_cminmax(u, x, flux_dim, cmin, cmax)
   use mod_metric
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(in)  :: u(nw_phys)
   real(dp), intent(in)  :: x(1:ndim)
   integer, intent(in)   :: flux_dim
+  real(dp), intent(out) :: cmin, cmax
 
   real(dp) :: rhoh, b_sqr, c_s_sqr, small_b_sqr, v_dot_b, v_a_sqr, v_sqr
   real(dp) :: cms_sqr
-  real(dp) :: A, B, C, root
-  real(dp) :: cmax, cmin
+  real(dp) :: A, B, root, c_light
   real(dp) :: v_u(3), v_d(3), b_u(3)
-  real(dp) :: alpha, beta, gamma
+  real(dp) :: alpha, beta, gamma_inv
   integer  :: i
 
-  real(dp) :: wC
-  
-
   rhoh = u(iw_rho) /u(mu_) /u(lfac_)
-  
+
   c_s_sqr = grmhd_gamma*u(iw_e)/rhoh
 
   do i=1, 3
@@ -671,9 +678,9 @@ function get_cmax(u, x, flux_dim) result(wC)
 
   call lower3_point(x(1), x(2), x(3), v_u, v_d)
 
-  v_dot_b = b_u(1)*v_d(1) + b_u(2)*v_d(2) + b_u(3)*v_d(3) 
+  v_dot_b = b_u(1)*v_d(1) + b_u(2)*v_d(2) + b_u(3)*v_d(3)
 
-  v_sqr = v_u(1)*v_d(1) + v_u(2)*v_d(2) + v_u(3)*v_d(3) 
+  v_sqr = v_u(1)*v_d(1) + v_u(2)*v_d(2) + v_u(3)*v_d(3)
 
   small_b_sqr = b_sqr/u(lfac_)**2 + v_dot_b**2
 
@@ -687,28 +694,41 @@ function get_cmax(u, x, flux_dim) result(wC)
 
   B =  (1-cms_sqr)*v_u(flux_dim)
 
-  call get_gammainv_component_numerical(flux_dim, flux_dim, x(1), x(2), x(3), gamma)
+  call get_gammainv_component_numerical(flux_dim, flux_dim, x(1), x(2), x(3), gamma_inv)
 
-  root = cms_sqr*(1 - v_sqr)*( A*gamma - (1-cms_sqr)*v_u(flux_dim)**2)
+  root = cms_sqr*(1 - v_sqr)*( A*gamma_inv - (1-cms_sqr)*v_u(flux_dim)**2)
 
   root = sqrt(max(root, 0.0d0))
 
+  ! special-relativistic speeds, limited by the light cone
+  c_light = sqrt(gamma_inv)
+  cmax = min(max((B + root)/A, -c_light), c_light)
+  cmin = min(max((B - root)/A, -c_light), c_light)
+
+  ! apply lapse and shift
   call get_alpha(x(1), x(2), x(3), alpha)
 
   call get_beta(flux_dim, x(1), x(2), x(3), beta)
 
-  cmax = alpha*(B + root)/A - beta
+  cmax = alpha*cmax - beta
 
-  cmin = alpha*(B - root)/A - beta
+  cmin = alpha*cmin - beta
 
-  ! Limit by speed of light
-  cmin = max(cmin, - 1.0d0)
-  cmin = min(cmin,   1.0d0)
-  cmax = max(cmax, - 1.0d0)
-  cmax = min(cmax,   1.0d0)
+end subroutine get_cminmax
+
+!> Returns maximum local signal speed from primitive state u in direction flux_dim;
+!> used in LLF/TVDLF flux estimation.
+function get_cmax(u, x, flux_dim) result(wC)
+  ${GPU_ROUTINE_SEQ()}$
+  real(dp), intent(in)  :: u(nw_phys)
+  real(dp), intent(in)  :: x(1:ndim)
+  integer, intent(in)   :: flux_dim
+  real(dp) :: wC
+  real(dp) :: cmin, cmax
+
+  call get_cminmax(u, x, flux_dim, cmin, cmax)
 
   wC = max(abs(cmin), abs(cmax))
-
 
 end function get_cmax
 #:enddef  
@@ -722,6 +742,7 @@ subroutine addsource_local(qdt, dtfactor, qtC, wCT, wCTprim, qt, wnew, x, dr, &
   use mod_usr, only: addsource_usr
 #:endif
   use mod_global_parameters, only: cmax_global
+  use mod_metric, only: get_alpha
   ${GPU_ROUTINE_SEQ()}$
 
   real(dp), intent(in)     :: qdt, dtfactor, qtC, qt
@@ -729,6 +750,7 @@ subroutine addsource_local(qdt, dtfactor, qtC, wCT, wCTprim, qt, wnew, x, dr, &
   real(dp), intent(in)     :: x(1:ndim), dr(ndim)
   real(dp), intent(inout)  :: wnew(nw_phys)
   logical, intent(in)      :: qsourcesplit
+  real(dp)                 :: alpha
 
   if (.not. qsourcesplit) then 
      !---------------------------------
@@ -744,7 +766,11 @@ subroutine addsource_local(qdt, dtfactor, qtC, wCT, wCTprim, qt, wnew, x, dr, &
      ! split sources     
      !---------------------------------
         
-    wnew(psi_)=wnew(psi_)*dexp(-qdt*cmax_global*grmhd_glm_alpha/minval(dr))
+    ! GLM damping -alpha kappa phi (BHAC paper Eq. 43), integrated exactly
+    ! over the step; alpha is the lapse, kappa the Dedner-type rate
+    ! cmax_global*grmhd_glm_alpha/dx
+    call get_alpha(x(1), x(2), x(3), alpha)
+    wnew(psi_)=wnew(psi_)*dexp(-alpha*qdt*cmax_global*grmhd_glm_alpha/minval(dr))
     
   end if
 
@@ -811,6 +837,8 @@ end subroutine addsource_local
 
 
 #:def estimate_speeds_minmax()
+!> Signed outer wave speeds for HLL: wL = min(lambda_-^L, lambda_-^R),
+!> wR = max(lambda_+^L, lambda_+^R) (paper Sect. 2.9).
 subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(in)  :: uL(nw_phys), uR(nw_phys)
@@ -818,16 +846,13 @@ subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
   integer, intent(in)   :: flux_dim
   real(dp), intent(out) :: wL, wR
 
-  real(dp) :: rhoh, b_sqr, c_s_sqr, small_b_sqr, v_dot_b, v_a_sqr
-  real(dp) :: cms_sqr
-  real(dp) :: A, B, C, root
   real(dp) :: cmaxL, cminL, cmaxR, cminR
-  
 
-  !left state 
-  wL = get_cmax(uL, xC, flux_dim)
-  !right state
-  wR = get_cmax(uR, xC, flux_dim)
+  call get_cminmax(uL, xC, flux_dim, cminL, cmaxL)
+  call get_cminmax(uR, xC, flux_dim, cminR, cmaxR)
+
+  wL = min(cminL, cminR)
+  wR = max(cmaxL, cmaxR)
 
 end subroutine estimate_speeds_minmax
 #:enddef
