@@ -1,0 +1,4 @@
+! case A: alpha = 1, beta^x = 0, gamma = diag(1, 1, 1), run to T = t = 0.4
+ &filelist
+   base_filename = 'A'
+ /

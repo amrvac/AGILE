@@ -1,0 +1,10 @@
+! case B: alpha = 2, so T = 2t: run to t = 0.2
+ &filelist
+   base_filename = 'B'
+ /
+ &stoplist
+   time_max = 0.2d0
+ /
+&coord_list
+   coord_alpha = 2.0d0
+/

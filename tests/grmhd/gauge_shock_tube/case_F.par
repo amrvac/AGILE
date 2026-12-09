@@ -1,0 +1,18 @@
+! case F: alpha = 2, beta^x = 0.4, gamma = diag(4, 9, 1):
+! T = 2t (run to t = 0.2), X = 2(x + 0.4 t), domain x in [-1/4, 1/4]
+ &filelist
+   base_filename = 'F'
+ /
+ &stoplist
+   time_max = 0.2d0
+ /
+ &meshlist
+   xprobmin1 = -0.25d0
+   xprobmax1 =  0.25d0
+ /
+&coord_list
+   coord_alpha = 2.0d0
+   coord_beta1 = 0.4d0
+   coord_g11   = 4.0d0
+   coord_g22   = 9.0d0
+/

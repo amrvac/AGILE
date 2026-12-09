@@ -1,0 +1,7 @@
+! case C: beta^x = 0.4, so X = x + 0.4 t
+ &filelist
+   base_filename = 'C'
+ /
+&coord_list
+   coord_beta1 = 0.4d0
+/

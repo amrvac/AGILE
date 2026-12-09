@@ -1,0 +1,75 @@
+! Shock tube with gauge effects (BHAC paper, Sect. 3.1). This file holds
+! everything the cases share and is the build reference; run a case with
+!    ./agile -i agile.par case_X.par
+! (base_filename is concatenated: 'output/' + 'X'). Case A is flat space.
+! The run writes output/X0000.dat at the end; convert it to the text file
+! output/X0000.blk that plot_gauge.py reads with
+!    ./agile -i agile.par case_X.par convert.par -if output/X0000.dat
+! (oneblock needs level_io, which only acts in convert mode).
+
+ &filelist
+   base_filename    = 'output/'
+   convert_type     = 'oneblock'
+   saveprim         = T
+ /
+
+ &savelist
+   ! the final snapshot is always written; nothing else is needed
+   dtsave_dat       = 1.0d10
+   dtsave_log       = 1.0d10
+ /
+
+ &stoplist
+   time_max         = 0.4d0
+ /
+
+ &methodlist
+   time_stepper    = 'threestep'
+   flux_scheme     = 20*'tvdlf'
+   limiter         = 20*'koren'
+   phys            = 'grmhd'
+ /
+
+ &boundlist
+   typeboundary_min1 = 8*'cont'
+   typeboundary_max1 = 8*'cont'
+   typeboundary_min2 = 8*'periodic'
+   typeboundary_max2 = 8*'periodic'
+   typeboundary_min3 = 8*'periodic'
+   typeboundary_max3 = 8*'periodic'
+ /
+
+ &meshlist
+   coordinates      = 'cartfunky'
+   max_blocks       = 64
+   refine_max_level = 1
+   block_nx1        = 64
+   block_nx2        = 4
+   block_nx3        = 4
+   domain_nx1       = 1024
+   domain_nx2       = 4
+   domain_nx3       = 4
+   ! Minkowski X in [-1/2, 1/2]: x = X/sqrt(gamma_11); the case files
+   ! override this for gamma_11 /= 1
+   xprobmin1        = -0.5d0
+   xprobmax1        =  0.5d0
+   ! wide transverse cells, so that the y and z terms of the 'maxsum'
+   ! Courant condition do not limit the time step
+   xprobmin2        = 0.0d0
+   xprobmax2        = 4.0d0
+   xprobmin3        = 0.0d0
+   xprobmax3        = 4.0d0
+ /
+
+ &paramlist
+   courantpar       = 0.4d0
+   typecourant      = 'maxsum'
+ /
+
+&grmhd_list
+   grmhd_gamma          = 2.0d0
+   grmhd_eos            = .false.
+   He_abundance         = 0.0d0
+   grmhd_small_pressure = 0.0d0
+   grmhd_small_density  = 0.0d0
+/

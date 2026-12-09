@@ -1,0 +1,7 @@
+! case E: gamma_22 = 4, so B^y = B_hat^y / 2
+ &filelist
+   base_filename = 'E'
+ /
+&coord_list
+   coord_g22 = 4.0d0
+/

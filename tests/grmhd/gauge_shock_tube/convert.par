@@ -1,0 +1,6 @@
+! Convert a finished case to text (see agile.par):
+!    ./agile -i agile.par case_X.par convert.par -if output/X0000.dat
+ &filelist
+   convert  = T
+   level_io = 1
+ /
