@@ -42,15 +42,21 @@ SRMHD_BASIC := srmhd/shock_tube srmhd/spherical_pole
 SRMHD_EXTENDED := srmhd/CPA srmhd/spherical srmhd/cylindrical \
                   srmhd/cylindrical_pole srmhd/log_spherical srmhd/log_cylindrical \
                   srmhd/jet_0B srmhd/jet_toroidal
+# grmhd is work in progress (not GPU-ready): it has its own target but is not
+# part of `all`, which CI runs. Add it to `all` once it builds with OpenACC.
+GRMHD_BASIC := grmhd/shock_tube
+GRMHD_EXTENDED :=
 RHO_DIRS := $(RHO_BASIC) $(RHO_EXTENDED)
 HD_DIRS := $(HD_BASIC) $(HD_EXTENDED)
 FFHD_DIRS := $(FFHD_BASIC) $(FFHD_EXTENDED)
 SRHD_DIRS := $(SRHD_BASIC) $(SRHD_EXTENDED)
 MHD_DIRS := $(MHD_BASIC) $(MHD_EXTENDED)
 SRMHD_DIRS := $(SRMHD_BASIC) $(SRMHD_EXTENDED)
+GRMHD_DIRS := $(GRMHD_BASIC) $(GRMHD_EXTENDED)
 
 
-TEST_DIRS := $(RHO_DIRS) $(HD_DIRS) $(FFHD_DIRS) $(SRHD_DIRS) $(MHD_DIRS) $(SRMHD_DIRS)
+TEST_DIRS := $(RHO_DIRS) $(HD_DIRS) $(FFHD_DIRS) $(SRHD_DIRS) $(MHD_DIRS) $(SRMHD_DIRS) \
+             $(GRMHD_DIRS)
 
 # $(call suite,BASIC,EXTENDED) gives the directories selected by SUITE
 ifeq ($(SUITE),basic)
@@ -69,11 +75,12 @@ FFHD_SEL := $(call suite,$(FFHD_BASIC),$(FFHD_EXTENDED))
 SRHD_SEL := $(call suite,$(SRHD_BASIC),$(SRHD_EXTENDED))
 MHD_SEL := $(call suite,$(MHD_BASIC),$(MHD_EXTENDED))
 SRMHD_SEL := $(call suite,$(SRMHD_BASIC),$(SRMHD_EXTENDED))
+GRMHD_SEL := $(call suite,$(GRMHD_BASIC),$(GRMHD_EXTENDED))
 
 # Directories with altered names (useful for cleaning)
 CLEAN_TEST := $(TEST_DIRS:%=clean-%)
 
-.PHONY: all rho hd ffhd srhd mhd srmhd list clean $(TEST_DIRS) $(CLEAN_TEST)
+.PHONY: all rho hd ffhd srhd mhd srmhd grmhd list clean $(TEST_DIRS) $(CLEAN_TEST)
 
 all: rho hd ffhd srhd mhd srmhd
 rho: $(RHO_SEL)
@@ -82,6 +89,7 @@ ffhd: $(FFHD_SEL)
 srhd: $(SRHD_SEL)
 mhd: $(MHD_SEL)
 srmhd: $(SRMHD_SEL)
+grmhd: $(GRMHD_SEL)
 
 list:
 	@echo "SUITE=$(SUITE)"

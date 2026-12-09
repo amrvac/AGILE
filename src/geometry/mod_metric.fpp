@@ -406,7 +406,7 @@ contains
         !diagonal component
         
         do i=1,3
-            call get_g_component(i,j,x1,x2,x3,g)
+            call get_g_component(i,i,x1,x2,x3,g)
             d(i) = g * u(i)
         end do
 
