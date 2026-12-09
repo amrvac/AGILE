@@ -72,13 +72,81 @@ contains
   @:coord_funcs()
 
   !=============================================================================
+  !> Spatial metric gamma_ij at a point as a full symmetric 3x3 matrix.
+  subroutine get_gamma_matrix(x1,x2,x3,g)
+    ${GPU_ROUTINE_SEQ()}$
+    double precision, intent(in)  :: x1,x2,x3
+    double precision, intent(out) :: g(3,3)
+    ! .. local ..
+    integer                       :: i,j
+    !-----------------------------------------------------------------------------
+
+    do j=1,3
+       do i=1,j
+          call get_g_component(i,j,x1,x2,x3,g(i,j))
+          g(j,i) = g(i,j)
+       end do
+    end do
+
+  end subroutine get_gamma_matrix
+  !=============================================================================
+  !> Inverse and determinant of a symmetric 3x3 matrix, via the adjugate.
+  !> No pivoting, no work arrays and no failure path, so it is device-safe.
+  !> A singular matrix gives Inf/NaN rather than stopping.
+  pure subroutine invert_sym3(g,ginv,det)
+    ${GPU_ROUTINE_SEQ()}$
+    double precision, intent(in)  :: g(3,3)
+    double precision, intent(out) :: ginv(3,3), det
+    ! .. local ..
+    double precision              :: c11,c12,c13,c22,c23,c33, idet
+    !-----------------------------------------------------------------------------
+
+    ! cofactors (the matrix is symmetric, so the adjugate is too)
+    c11 = g(2,2)*g(3,3) - g(2,3)*g(2,3)
+    c12 = g(1,3)*g(2,3) - g(1,2)*g(3,3)
+    c13 = g(1,2)*g(2,3) - g(1,3)*g(2,2)
+    c22 = g(1,1)*g(3,3) - g(1,3)*g(1,3)
+    c23 = g(1,2)*g(1,3) - g(1,1)*g(2,3)
+    c33 = g(1,1)*g(2,2) - g(1,2)*g(1,2)
+
+    det  = g(1,1)*c11 + g(1,2)*c12 + g(1,3)*c13
+    idet = 1.0d0/det
+
+    ginv(1,1) = c11*idet
+    ginv(2,2) = c22*idet
+    ginv(3,3) = c33*idet
+    ginv(1,2) = c12*idet
+    ginv(2,1) = ginv(1,2)
+    ginv(1,3) = c13*idet
+    ginv(3,1) = ginv(1,3)
+    ginv(2,3) = c23*idet
+    ginv(3,2) = ginv(2,3)
+
+  end subroutine invert_sym3
+  !=============================================================================
+  !> Full inverse spatial metric gamma^ij and, optionally, sqrt(gamma) at a
+  !> point.
+  subroutine get_gammainv_matrix(x1,x2,x3,ginv,sqrtgamma)
+    ${GPU_ROUTINE_SEQ()}$
+    double precision, intent(in)            :: x1,x2,x3
+    double precision, intent(out)           :: ginv(3,3)
+    double precision, optional, intent(out) :: sqrtgamma
+    ! .. local ..
+    double precision                        :: g(3,3), det
+    !-----------------------------------------------------------------------------
+
+    call get_gamma_matrix(x1,x2,x3,g)
+    call invert_sym3(g,ginv,det)
+    if (present(sqrtgamma)) sqrtgamma = sqrt(det)
+
+  end subroutine get_gammainv_matrix
+  !=============================================================================
   subroutine get_gammainv_component_numerical(iin,jin,x1,x2,x3,ginv,iszero,&
      dginvdk_iszero,dginvdk,kdir)
     ${GPU_ROUTINE_SEQ()}$
-    ! Obtains a component of the inverse spatial metric gamma
-    ! Not particularly efficient.
-    
-    use mod_lu
+    ! One component gamma^{iin,jin} of the inverse spatial metric and, on
+    ! request, its derivative d_k gamma^{ij} (k = kdir, which must then be
+    ! given).
 
     integer, intent(in)                      :: iin,jin
     integer, optional, intent(in)            :: kdir
@@ -87,87 +155,28 @@ contains
     logical, optional, intent(out)           :: iszero, dginvdk_iszero
     double precision, optional, intent(out)  :: dginvdk
     ! .. local ..
-    integer, dimension(1:3)                :: indx
-    integer                                  :: i, j, code, d
-    double precision, dimension(1:3,1:3) :: g
-    double precision, dimension(1:3)       :: b
+    double precision                         :: gi(3,3), dummy, dg
+    integer                                  :: l, m
     !-----------------------------------------------------------------------------
 
-
-    if (space_is_diagonal) then 
-
-       if (iin .eq. jin) then
-          call get_g_component(iin,iin,x1,x2,x3,g(iin,iin))
-          ginv = 1.0d0/g(iin,iin)
-       else
-          ginv = 0.0d0
-       end if
-
-    else ! space is diagonal
-
-       do j=1,3
-          do i=1,j
-             call get_g_component(i,j,x1,x2,x3,g(i,j))
-             if ( i .ne. j) g(j,i) = g(i,j)
-          end do
-       end do
-
-       call LUDCMP(g,3+1,indx,d,code)
-
-       do i=1,3
-         if (i==jin) then
-            b(i)=1
-         else
-            b(i)=0
-         end if 
-      end do
-
-       call LUBKSB(g,3,indx,b)
-
-       ginv = b(iin)
-
-    end if ! space is diagonal
-
-   ! !!!! NaN catcher
-   ! if (ginv.ne.ginv) then
-   !    ginv = 0.0d0
-   !    if (iin.eq.jin) ginv = 1.0d0
-   ! end if
+    call get_gammainv_matrix(x1,x2,x3,gi)
+    ginv = gi(iin,jin)
 
     if (present(iszero)) iszero = .false. !At least we cant tell with certainty
     if (present(dginvdk_iszero)) dginvdk_iszero = .false. !At least we cant tell with certainty
-    if (present(dginvdk)) call mpistop&
-       ('get_gammainv_component_numerical: dginvdk not yet implemented.')
-    
+
+    if (present(dginvdk)) then
+       ! d_k gamma^{ij} = - gamma^{il} (d_k gamma_{lm}) gamma^{mj}
+       dginvdk = 0.0d0
+       do m=1,3
+          do l=1,3
+             call get_g_component(l,m,x1,x2,x3,dummy,dgdk=dg,kdir=kdir)
+             dginvdk = dginvdk - gi(iin,l)*dg*gi(m,jin)
+          end do
+       end do
+    end if
+
   end subroutine get_gammainv_component_numerical
-  !=============================================================================
-  double precision function determinant(g,n)
-    use mod_lu
-    ${GPU_ROUTINE_SEQ()}$
-    ! determinant for up to nxn matrices
-
-    integer, intent(in) :: n
-    double precision, dimension(1:n,1:n), intent(in)   :: g
-    ! .. local ..
-    double precision :: det
-    integer          :: idx
-    integer          :: code, indx(3),d
-    !-----------------------------------------------------------------------------
-
-    ! Compute the determinant as the product of the diagonal
-    ! entries of U in the LU decompostion
-    ! (the diagonal of L just contains ones).
-    ! The integer d=+-1 keeps track of the permutations and
-    ! changes the sign accordingly.
-
-    call ludcmp(g,n,indx,d,code)
-
-    determinant = d
-    do idx=1,n
-       determinant = determinant*g(idx,idx)
-    end do
-
-  end function determinant
   !=============================================================================
 
   subroutine init_metric()
@@ -353,13 +362,7 @@ contains
     integer                                         :: i, j
     !-----------------------------------------------------------------------------
 
-    ! Component-wise. Could be more efficient.
-    do j=1,3
-       do i=1,j
-          call get_gammainv_component_numerical(i,j,x1,x2,x3,gammainv(i,j))
-          if (i .ne. j) gammainv(j,i) = gammainv(i,j)
-       end do
-    end do
+    call get_gammainv_matrix(x1,x2,x3,gammainv)
 
     ! raise:
 
