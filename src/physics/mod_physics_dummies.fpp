@@ -156,6 +156,19 @@ pure subroutine fix_prim_state(u)
 end subroutine fix_prim_state
 #:enddef
 
+#:def modify_face_states()
+!> Adjust the two primitive face states of one face together, after
+!> fix_prim_state and before the Riemann solver (upstream MPI-AMRVAC's
+!> phys_modify_wLR). Empty by default; MHD sets the GLM face values of B_n
+!> and psi there.
+pure subroutine modify_face_states(uL, uR, flux_dim)
+  ${GPU_ROUTINE_SEQ()}$
+  real(dp), intent(inout) :: uL(nw_phys), uR(nw_phys)
+  integer,  intent(in)    :: flux_dim
+
+end subroutine modify_face_states
+#:enddef
+
 ! Physics modules with auxiliary variables (nwaux > 0) that are derived from
 ! the conserved state override these. get_aux has a physics-specific signature
 ! and is only called by that physics' own to_primitive and set_aux, so

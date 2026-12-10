@@ -501,6 +501,10 @@ fypp define consumed by `src/physics/mod_physics.fpp` and the per-physics
   reconstruction, the face position or the update/flux-fixing stores goes
   in those macros once and the layouts stay bit-identical. Check that they
   do: the logs of the two must match exactly, not just within tolerance.
+  Every face state comes from `muscl_reconstruct_prim`, which ends with the
+  physics' `fix_prim_state` (each state alone) and `modify_face_states`
+  (both together: in mhd the GLM values of B_n and psi, which srmhd still
+  lacks). Do not build face states anywhere else.
 - `src/amr/` — the block-based octree AMR machinery: forest/tree bookkeeping
   (`mod_forest.fpp`), refinement/coarsening, load balancing, space-filling
   curve ordering, flux correction at refinement boundaries
@@ -636,6 +640,12 @@ fypp define consumed by `src/physics/mod_physics.fpp` and the per-physics
 - **Only five slope limiters exist in the kernel.** `muscl_reconstruct_prim`
   in `src/mod_finite_volume.fpp` implements minmod, vanleer, mcbeta, koren and
   cada3; `read_par_files` stops on any other limiter.
+
+- **When a scheme misbehaves, run the same problem in upstream MPI-AMRVAC
+  before suspecting the scheme.** An HLLD instability in a fast flow
+  (`tests/mhd/alfven_flow`) was a step AGILE had lost, the GLM face values
+  of B_n and psi (`modify_face_states`); switching AGILE's differences from
+  upstream on one at a time found it.
 
 ## API documentation (FORD)
 
