@@ -410,7 +410,7 @@ damping exactly, split from the update:
 with Δx_i the cell's physical size and α_GLM = **mhd_glm_alpha** (default
 0.5, usually within [0, 1]; Mignone, Tzeferacos & Bodo 2010).
 
-With **mhd_glm_extended** (compile time, Cartesian only) the extended GLM
+With **mhd_glm_extended** (compile time, every geometry) the extended GLM
 (EGLM) source terms are added,
 
 \begin{equation}
@@ -419,7 +419,11 @@ With **mhd_glm_extended** (compile time, Cartesian only) the extended GLM
 \end{equation}
 
 Without them the cleaning changes the magnetic energy at fixed total energy,
-so the thermal energy absorbs every correction.
+so the thermal energy absorbs every correction. Both are evaluated with
+central differences over the cell's neighbours, second order. In spherical
+and cylindrical coordinates (log radius included) div **B** adds the terms of
+the varying face areas, (2B_r + cot θ B_θ)/r and B_r/r, taken at the cell's
+barycentre.
 
 ## Frozen-field hydrodynamics: ffhd {: #eq_ffhd }
 

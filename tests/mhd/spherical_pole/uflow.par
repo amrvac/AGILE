@@ -62,3 +62,7 @@
  &paramlist
    courantpar       = 0.4d0
  /
+
+ &mhd_list
+   mhd_glm_extended = .true.   ! curvilinear extended GLM, compile time
+ /

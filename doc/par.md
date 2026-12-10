@@ -1191,7 +1191,7 @@ equations of state.
 ### Magnetic field divergence {: #par_divbfix }
 AGILE controls div **B** with GLM (Dedner et al. 2002): an extra variable
 `psi` carries divergence errors away and damps them, at a rate set by
-`mhd_glm_alpha`. `mhd_glm_extended=.true.` (compile time, Cartesian only)
+`mhd_glm_alpha`. `mhd_glm_extended=.true.` (compile time, any geometry)
 adds the extended source terms (EGLM), so that the cleaning does not change
 the thermal energy. There is no other div B treatment. See [Divergence B
 source treatments](equations.html#eq_divB_fix).
