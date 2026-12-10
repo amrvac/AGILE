@@ -75,6 +75,18 @@
   !> The helium abundance
   double precision, public                :: He_abundance=0.1d0
   ${GPU_DECLARE_COPYIN('He_abundance')}$
+  !> Ionization fraction of H
+  !> H_ion_fr = H+/(H+ + H)
+  double precision, public                :: H_ion_fr=1d0
+  ${GPU_DECLARE_COPYIN('H_ion_fr')}$
+  !> Ionization fraction of He
+  !> He_ion_fr = (He2+ + He+)/(He2+ + He+ + He)
+  double precision, public                :: He_ion_fr=1d0
+  ${GPU_DECLARE_COPYIN('He_ion_fr')}$
+  !> Ratio of number He2+ / number He+ + He2+
+  !> He_ion_fr2 = He2+/(He2+ + He+)
+  double precision, public                :: He_ion_fr2=1d0
+  ${GPU_DECLARE_COPYIN('He_ion_fr2')}$
 
   !> The thermal conductivity kappa in hyperbolic thermal conduction
   double precision, public                :: hypertc_kappa=-1.0d0
@@ -122,7 +134,7 @@
 
     namelist /ffhd_list/ ffhd_energy, ffhd_gamma, ffhd_partial_ionization, ffhd_gravity, &
           ffhd_radiative_cooling, ffhd_hyperbolic_thermal_conduction, ffhd_source_usr, ffhd_pdivb, He_abundance, &
-      ffhd_small_pressure, ffhd_small_density
+      ffhd_small_pressure, ffhd_small_density, H_ion_fr, He_ion_fr, He_ion_fr2
 
     do n = 1, size(files)
        open(unitpar, file=trim(files(n)), status="old")
@@ -135,7 +147,7 @@
     if (ffhd_small_density < 0.0d0) call mpistop(&
        "ffhd_small_density should be positive.")
 
-    ${GPU_UPDATE_DEVICE('ffhd_energy, ffhd_gamma, ffhd_partial_ionization, ffhd_gravity, ffhd_radiative_cooling, ffhd_hyperbolic_thermal_conduction, ffhd_source_usr, ffhd_pdivb, He_abundance')}$
+    ${GPU_UPDATE_DEVICE('ffhd_energy, ffhd_gamma, ffhd_partial_ionization, ffhd_gravity, ffhd_radiative_cooling, ffhd_hyperbolic_thermal_conduction, ffhd_source_usr, ffhd_pdivb, He_abundance, H_ion_fr, He_ion_fr, He_ion_fr2')}$
     ${GPU_UPDATE_DEVICE('ffhd_small_pressure, ffhd_small_density')}$
 
 
@@ -159,7 +171,7 @@
     kB = kB_cgs
     !> eq_state_units by default, to be implemented
     a = 1.d0+4.d0*He_abundance
-    b = 2.d0+3.d0*He_abundance
+    b = 1.d0+H_ion_fr+He_abundance*(He_ion_fr*(He_ion_fr2+1.d0)+1.d0)
 
     if(unit_density/=1.d0 .or. unit_numberdensity/=1.d0) then
       if(unit_density/=1.d0) then
