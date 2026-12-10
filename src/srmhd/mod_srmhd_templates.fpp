@@ -776,6 +776,8 @@ subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
 
   cms_sqr = v_a_sqr + c_s_sqr - v_a_sqr*c_s_sqr
 
+  cms_sqr = min(cms_sqr, 1.0d0)
+
   A = uR(lfac_)**2 - (uR(lfac_)**2 - 1)*cms_sqr
 
   B = 2*uR(lfac_) * uR(iw_mom(flux_dim)) * (1-cms_sqr)
