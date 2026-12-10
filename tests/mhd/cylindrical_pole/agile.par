@@ -64,3 +64,7 @@
  &paramlist
    courantpar       = 0.4d0
  /
+
+ &mhd_list
+   mhd_resistivity = .true.   ! compile time, for diffusion.par; mhd_eta = 0 elsewhere
+ /

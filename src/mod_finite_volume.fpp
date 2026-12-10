@@ -218,6 +218,8 @@ end subroutine finite_volume_local
        ixImin3:ixImax3)
     real(dp)               :: tmp(nw_phys,5)
     real(dp)               :: tmp1(nw_phys,3),tmp2(nw_phys,3),tmp3(nw_phys,3)
+    ! positions of the compact stencil's three points along each direction
+    real(dp)               :: xs1(3,ndim),xs2(3,ndim),xs3(3,ndim)
     ! One face: its 4-cell stencil, its position and its numerical flux
     real(dp)               :: tmp4(nw_phys,4)
     real(dp)               :: xC(ndim)
@@ -350,7 +352,7 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
 #:if GEOM != 'Cartesian' or defined('SOURCE_LOCAL') or defined('SOURCE_NONLOCAL') or defined('SOURCE_COMPACT')
           ! Geometric and optional source terms, on the state all three
           ! directions have updated, as before
-          ${GPU_LOOP_VECTOR("collapse(ndim) private(wnew, tmp, xloc" + (", wCT" if defined('SOURCE_LOCAL') else "") + (", wprim" if defined('SOURCE_LOCAL') or GEOM != 'Cartesian' else "") + (", inv_dvol, dAdV" if GEOM != 'Cartesian' else "") + (", tmp1,tmp2,tmp3" if defined('SOURCE_COMPACT') else "") + (", dloc" if defined('SOURCE_LOCAL') or defined('SOURCE_NONLOCAL') or defined('SOURCE_COMPACT') else "") + ")")}$
+          ${GPU_LOOP_VECTOR("collapse(ndim) private(wnew, tmp, xloc" + (", wCT" if defined('SOURCE_LOCAL') else "") + (", wprim" if defined('SOURCE_LOCAL') or GEOM != 'Cartesian' else "") + (", inv_dvol, dAdV" if GEOM != 'Cartesian' else "") + (", tmp1,tmp2,tmp3,xs1,xs2,xs3" if defined('SOURCE_COMPACT') else "") + (", dloc" if defined('SOURCE_LOCAL') or defined('SOURCE_NONLOCAL') or defined('SOURCE_COMPACT') else "") + ")")}$
           do ix3=ixOmin3,ixOmax3
              do ix2=ixOmin2,ixOmax2
                 do ix1=ixOmin1,ixOmax1
@@ -425,8 +427,12 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
                    tmp1 = uprim(1:nw_phys, ix1-1:ix1+1, ix2, ix3)
                    tmp2 = uprim(1:nw_phys, ix1, ix2-1:ix2+1, ix3)
                    tmp3 = uprim(1:nw_phys, ix1, ix2, ix3-1:ix3+1)
+                   xs1 = bgeo%x(ix1-1:ix1+1, ix2, ix3, 1:ndim, n)
+                   xs2 = bgeo%x(ix1, ix2-1:ix2+1, ix3, 1:ndim, n)
+                   xs3 = bgeo%x(ix1, ix2, ix3-1:ix3+1, 1:ndim, n)
                    call addsource_compact(qdt*dble(idimsmax-idimsmin+1)/dble(ndim),&
                         dtfactor*dble(idimsmax-idimsmin+1)/dble(ndim), qtC, tmp1,tmp2,tmp3, &
+                        xs1, xs2, xs3, &
                         qt, wnew, xloc, dloc, .false. )
                    bgb%w(ix1, ix2, ix3, 1:nw_flux, n) = wnew(1:nw_flux)
 #:endif

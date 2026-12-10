@@ -220,8 +220,15 @@ in `s` untouched.
   rho and ffhd have empty source terms (scalars). ffhd's optional `PDIVB`
   term and mhd's extended GLM add the curvature terms of div b / div B at
   `x`, consistent with the barycentric `ds`. mhd resistivity (`mhd_eta_usr`
-  included) is Cartesian-only and stops in a curvilinear build: its curl and
-  Laplacian are the Cartesian formulas.
+  included) has curvilinear curl and vector Laplacian in `addsource_compact`,
+  which receives the stencil positions `xs1..xs3` (`bgeo%x`) for its unevenly
+  spaced three-point formulas; in phi it uses weights exact for cos/sin phi,
+  without which the axis cells do not converge. Tests: `diffusion.par` in
+  `mhd/cylindrical_pole` and `mhd/spherical_pole` (analytic decay through the
+  axis). Judge such operators on exact data (a replica of the formulas), not
+  only by the difference of two runs: near an axis the operator diffuses the
+  ideal scheme's own axis error, which looks like a non-converging error of
+  the change.
 - SRHD/SRMHD primitives hold `u^i = lfac*v^i`; the SRMHD stress uses the
   lab-frame `B^2` in `W = rho h lfac^2 + B^2` (correct, not a slip).
 - **Refluxing** (`src/mod_fix_conserve.fpp`) stores `qdt*f/dx` in Cartesian and

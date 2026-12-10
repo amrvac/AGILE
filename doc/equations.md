@@ -343,6 +343,18 @@ itself, so the neighbours are evaluated with that cell's **J**: ∇η follows
 how η varies with position, time and state, but not with **J**. `mhd_eta`
 must then be set to the largest η, which is used for the time step.
 
+In spherical and cylindrical coordinates (log radius included) **J** = ∇×**B**
+and ∇²**B** are the curvilinear operators in physical components, with their
+curvature terms. Their derivatives come from three-point formulas on the actual
+positions of the neighbouring cells, which are unevenly spaced next to an axis
+and on the log mesh, and in φ from weights exact for cos φ and sin φ: a field
+regular at an axis is dominated there by that m = 1 part, for which the 1/r²
+terms of the vector Laplacian cancel, and the plain weights leave an error of
+order one in a cell on the axis. As in Cartesian coordinates, ∇²**B** stands
+for −∇×∇×**B**, which assumes ∇·**B** = 0. Near an axis the explicit
+diffusion step is short: the φ extent of a cell on the axis scales as h², so
+the time step as h⁴.
+
 The gas law p = n k_B T counts the particles per hydrogen nucleus as
 b = 1 + `H_ion_fr` + `He_abundance` (`He_ion_fr` (`He_ion_fr2` + 1) + 1),
 with the ionisation fractions `H_ion_fr` = H⁺/(H⁺+H),

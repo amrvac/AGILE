@@ -1168,7 +1168,7 @@ equations of state.
   mhd_n_tracer= 0 | INTEGER              ! compile time: passive tracers
   mhd_glm_alpha= 0.5 | DOUBLE in [0,1]   ! GLM div B cleaning: diffusive/advective time scale
   mhd_glm_extended= F | T                ! compile time: Dedner's extended GLM source terms
-  mhd_resistivity= F | T                 ! compile time: resistive terms (Cartesian only)
+  mhd_resistivity= F | T                 ! compile time: resistive terms
   mhd_eta= 0 | DOUBLE                    ! uniform resistivity, with mhd_resistivity
   mhd_eta_usr= F | T                     ! compile time: eta_usr in mod_usr (mhd_eta = its maximum)
   mhd_gravity= F | T                     ! compile time: gravity_field in mod_usr

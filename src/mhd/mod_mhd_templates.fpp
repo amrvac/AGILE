@@ -212,12 +212,6 @@
     end do
 
     ${GPU_UPDATE_DEVICE('mhd_energy, mhd_gamma, mhd_glm_alpha, mhd_glm_extended, mhd_gravity, mhd_n_tracer, mhd_radiative_cooling, He_abundance, mhd_eta, mhd_source_usr, mhd_resistivity')}$
-#:if defined('RESISTIVE') and GEOM != 'Cartesian'
-    ! J = curl B and the diffusion term eta lapl(B) in addsource_compact are
-    ! Cartesian formulas: in curvilinear coordinates both lack the curvature
-    ! terms (and eta_usr's neighbours at x +- dx mix angles with lengths).
-    call mpistop("mhd_resistivity (and mhd_eta_usr) support only Cartesian geometry.")
-#:endif
 #:if defined('EGLM') and defined('MHD_ENERGY_ONLY')
     call mpistop("mhd_glm_extended is not compatible with mhd_energy_only.")
 #:endif
@@ -485,9 +479,12 @@
 #:endif    
     
 #:if defined('RESISTIVE')
-    do idim = 1,ndim
-       dtnew=min(dtnew, dtdiffpar*dx(idim)**2/mhd_eta)
-    enddo
+    ! mhd_eta = 0 (resistivity compiled in but off) sets no limit
+    if (mhd_eta > 0.0_dp) then
+       do idim = 1,ndim
+          dtnew=min(dtnew, dtdiffpar*dx(idim)**2/mhd_eta)
+       enddo
+    end if
 #:endif    
 
   end subroutine phys_get_dt
@@ -551,8 +548,8 @@ end subroutine addsource_local
 #:enddef
 
 #:def addsource_compact()
-subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, qt, wnew, x, dx, &
-     qsourcesplit)
+subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
+     xs1, xs2, xs3, qt, wnew, x, dx, qsourcesplit)
 #:if defined('HYPERTC')
   use mod_global_parameters, only: dt, ndir, smalldouble, courantpar
 #:endif
@@ -563,6 +560,10 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, q
 
   real(dp), intent(in)     :: qdt, dtfactor, qtC, qt
   real(dp), intent(in)     :: wCTprim1(nw_phys,3),wCTprim2(nw_phys,3),wCTprim3(nw_phys,3)
+  !> positions (bgeo%x) of the stencil points of wCTprim1..3: xs1(k,:) is the
+  !> position of wCTprim1(:,k), k = 1, 2, 3 the lower neighbour, the cell
+  !> itself and the upper neighbour along direction 1, and so on
+  real(dp), intent(in)     :: xs1(3,ndim),xs2(3,ndim),xs3(3,ndim)
   real(dp), intent(in)     :: x(1:ndim), dx(1:ndim)
   real(dp), intent(inout)  :: wnew(nw_phys)
   logical, intent(in)      :: qsourcesplit
@@ -570,6 +571,14 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, q
   real(dp)                 :: laplb_cd2
   real(dp)                 :: Jdir1,Jdir2,Jdir3
   integer                  :: idir
+#:if defined('RESISTIVE') and GEOM != 'Cartesian'
+  real(dp)                 :: bc(3), dq(3,3), d2q(3,3), lapb(3), fs(3)
+  real(dp)                 :: cw(3), ew(3), hl, hr, rr
+  integer                  :: kdir
+  #:if GEOM == 'spherical'
+  real(dp)                 :: sn, ct
+  #:endif
+#:endif
 #:if defined('ETA_USR')
   real(dp)                 :: Jc(3), xn(1:ndim), eta_c, eta_p, eta_m
   real(dp)                 :: geta(3), getaxj(3)
@@ -594,6 +603,7 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, q
      !---------------------------------
 
 #:if defined('RESISTIVE')
+#:if GEOM == 'Cartesian'
      ! using the compact stencil formulation: with a uniform eta (mhd_eta),
      ! or with eta from the user function eta_usr (ETA_USR)
 
@@ -676,6 +686,146 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, q
      wnew(iw_e) = wnew(iw_e) + qdt*eta_c*(Jdir1**2+Jdir2**2+Jdir3**2)
 #:else
      wnew(iw_e) = wnew(iw_e) + qdt*mhd_eta*(Jdir1**2+Jdir2**2+Jdir3**2)
+#:endif
+#:else
+     ! Curvilinear (spherical (r, theta, phi), cylindrical (r, z, phi), log
+     ! radius included): J = curl B and the vector Laplacian of B in physical
+     ! components, with their curvature terms. Derivatives are taken in the
+     ! coordinates (r, theta or z, phi) by three-point formulas on the actual
+     ! positions xs of the stencil points, which are not equally spaced next
+     ! to an axis or on the log mesh, and then scaled by the metric at x. The
+     ! ghost points across an axis carry a signed r or theta and the
+     ! correspondingly mirrored components, so the same formulas hold there.
+     ! As in the Cartesian branch, lapl(B) stands for -curl curl B, which
+     ! assumes div B = 0.
+     do idir = 1, 3
+        bc(idir) = wCTprim1(iw_mag(idir),2)
+     end do
+     do kdir = 1, 3
+        select case (kdir)
+        case (1)
+           hl = xs1(2,1) - xs1(1,1); hr = xs1(3,1) - xs1(2,1)
+        case (2)
+           hl = xs2(2,2) - xs2(1,2); hr = xs2(3,2) - xs2(2,2)
+        case default
+           hl = xs3(2,3) - xs3(1,3); hr = xs3(3,3) - xs3(2,3)
+        end select
+        if (kdir == 3) then
+           ! phi, uniform spacing hr = hl: weights exact for cos(phi) and
+           ! sin(phi). A field regular at an axis is dominated there by its
+           ! m = 1 part (a uniform field in polar components), for which the
+           ! 1/r**2 terms of the vector Laplacian cancel exactly; with the
+           ! plain weights the cancellation leaves -B_r dphi**2/(4 r**2), O(1)
+           ! in a cell on the axis (r ~ h, dphi ~ h) and not shrinking with h.
+           ! Second order still for every other m.
+           cw(1) = -0.5_dp/sin(hr); cw(2) = 0.0_dp; cw(3) = 0.5_dp/sin(hr)
+           ew(1) = 0.5_dp/(1.0_dp - cos(hr)); ew(2) = -2.0_dp*ew(1); ew(3) = ew(1)
+        else
+           ! first and second derivative weights for the lower, centre and
+           ! upper point at spacings hl, hr (exact for a parabola)
+           cw(1) = -hr/(hl*(hl+hr)); cw(2) = (hr-hl)/(hl*hr); cw(3) = hl/(hr*(hl+hr))
+           ew(1) = 2.0_dp/(hl*(hl+hr)); ew(2) = -2.0_dp/(hl*hr); ew(3) = 2.0_dp/(hr*(hl+hr))
+        end if
+        do idir = 1, 3
+           select case (kdir)
+           case (1)
+              fs = wCTprim1(iw_mag(idir),1:3)
+           case (2)
+              fs = wCTprim2(iw_mag(idir),1:3)
+           case default
+              fs = wCTprim3(iw_mag(idir),1:3)
+           end select
+           ! dq(k,i) = d(B_i)/dq_k, d2q(k,i) = d2(B_i)/dq_k**2
+           dq(kdir,idir)  = cw(1)*fs(1) + cw(2)*fs(2) + cw(3)*fs(3)
+           d2q(kdir,idir) = ew(1)*fs(1) + ew(2)*fs(2) + ew(3)*fs(3)
+        end do
+     end do
+     rr = x(1)
+  #:if GEOM == 'spherical'
+     sn = sin(x(2)); ct = cos(x(2))/sn
+     ! J_r     = (1/(r sin)) [d_theta(sin B_phi) - d_phi B_theta]
+     ! J_theta = (1/(r sin)) d_phi B_r - (1/r) d_r(r B_phi)
+     ! J_phi   = (1/r) [d_r(r B_theta) - d_theta B_r]
+     Jdir1 = dq(2,3)/rr + ct*bc(3)/rr - dq(3,2)/(rr*sn)
+     Jdir2 = dq(3,1)/(rr*sn) - dq(1,3) - bc(3)/rr
+     Jdir3 = dq(1,2) + bc(2)/rr - dq(2,1)/rr
+     do idir = 1, 3
+        lapb(idir) = d2q(1,idir) + 2.0_dp*dq(1,idir)/rr &
+             + (d2q(2,idir) + ct*dq(2,idir))/rr**2 &
+             + d2q(3,idir)/(rr*sn)**2
+     end do
+     lapb(1) = lapb(1) - 2.0_dp*bc(1)/rr**2 &
+          - 2.0_dp*(dq(2,2) + ct*bc(2))/rr**2 - 2.0_dp*dq(3,3)/(rr**2*sn)
+     lapb(2) = lapb(2) + 2.0_dp*dq(2,1)/rr**2 - bc(2)/(rr*sn)**2 &
+          - 2.0_dp*ct*dq(3,3)/(rr**2*sn)
+     lapb(3) = lapb(3) - bc(3)/(rr*sn)**2 + 2.0_dp*dq(3,1)/(rr**2*sn) &
+          + 2.0_dp*ct*dq(3,2)/(rr**2*sn)
+  #:else
+     ! (r, z, phi) is left-handed (r x z = -phi), so the Cartesian index
+     ! pattern of the curl gives -J here; written out per component:
+     ! J_r   = (1/r) d_phi B_z - d_z B_phi
+     ! J_z   = (1/r) d_r(r B_phi) - (1/r) d_phi B_r
+     ! J_phi = d_z B_r - d_r B_z
+     Jdir1 = dq(3,2)/rr - dq(2,3)
+     Jdir2 = dq(1,3) + bc(3)/rr - dq(3,1)/rr
+     Jdir3 = dq(2,1) - dq(1,2)
+     do idir = 1, 3
+        lapb(idir) = d2q(1,idir) + dq(1,idir)/rr + d2q(2,idir) + d2q(3,idir)/rr**2
+     end do
+     lapb(1) = lapb(1) - bc(1)/rr**2 - 2.0_dp*dq(3,3)/rr**2
+     lapb(3) = lapb(3) - bc(3)/rr**2 + 2.0_dp*dq(3,1)/rr**2
+  #:endif
+
+  #:if defined('ETA_USR')
+     ! eta at this cell and at the stencil points themselves (exact positions),
+     ! grad(eta) in physical components; see the Cartesian branch for why the
+     ! neighbours are evaluated with this cell's J
+     Jc = [Jdir1, Jdir2, Jdir3]
+     eta_c = eta_usr(wCTprim1(:,2), Jc, x, qtC)
+     do kdir = 1, 3
+        select case (kdir)
+        case (1)
+           hl = xs1(2,1) - xs1(1,1); hr = xs1(3,1) - xs1(2,1)
+           eta_m = eta_usr(wCTprim1(:,1), Jc, xs1(1,:), qtC)
+           eta_p = eta_usr(wCTprim1(:,3), Jc, xs1(3,:), qtC)
+        case (2)
+           hl = xs2(2,2) - xs2(1,2); hr = xs2(3,2) - xs2(2,2)
+           eta_m = eta_usr(wCTprim2(:,1), Jc, xs2(1,:), qtC)
+           eta_p = eta_usr(wCTprim2(:,3), Jc, xs2(3,:), qtC)
+        case default
+           hl = xs3(2,3) - xs3(1,3); hr = xs3(3,3) - xs3(2,3)
+           eta_m = eta_usr(wCTprim3(:,1), Jc, xs3(1,:), qtC)
+           eta_p = eta_usr(wCTprim3(:,3), Jc, xs3(3,:), qtC)
+        end select
+        geta(kdir) = -hr/(hl*(hl+hr))*eta_m + (hr-hl)/(hl*hr)*eta_c &
+             + hl/(hr*(hl+hr))*eta_p
+     end do
+    #:if GEOM == 'spherical'
+     geta(2) = geta(2)/rr
+     geta(3) = geta(3)/(rr*sn)
+     ! -curl(eta J) = eta lapl(B) - grad(eta) x J
+     getaxj(1) = geta(2)*Jdir3 - geta(3)*Jdir2
+     getaxj(2) = geta(3)*Jdir1 - geta(1)*Jdir3
+     getaxj(3) = geta(1)*Jdir2 - geta(2)*Jdir1
+    #:else
+     geta(3) = geta(3)/rr
+     ! the cross product in the left-handed (r, z, phi) order changes sign
+     getaxj(1) = -(geta(2)*Jdir3 - geta(3)*Jdir2)
+     getaxj(2) = -(geta(3)*Jdir1 - geta(1)*Jdir3)
+     getaxj(3) = -(geta(1)*Jdir2 - geta(2)*Jdir1)
+    #:endif
+     do idir = 1, 3
+        wnew(iw_mag(idir)) = wnew(iw_mag(idir)) + qdt*(eta_c*lapb(idir) - getaxj(idir))
+        wnew(iw_e) = wnew(iw_e) + qdt*(eta_c*lapb(idir) - getaxj(idir))*bc(idir)
+     end do
+     wnew(iw_e) = wnew(iw_e) + qdt*eta_c*(Jdir1**2+Jdir2**2+Jdir3**2)
+  #:else
+     do idir = 1, 3
+        wnew(iw_mag(idir)) = wnew(iw_mag(idir)) + qdt*mhd_eta*lapb(idir)
+        wnew(iw_e) = wnew(iw_e) + qdt*mhd_eta*lapb(idir)*bc(idir)
+     end do
+     wnew(iw_e) = wnew(iw_e) + qdt*mhd_eta*(Jdir1**2+Jdir2**2+Jdir3**2)
+  #:endif
 #:endif
 #:endif
 
