@@ -424,12 +424,9 @@
        call mpistop("phys_check error: flux_type has wrong shape")
     end if
 
-    ! B_n and psi take the LLF flux, which on the equal face states that
-    ! modify_face_states gives them is exact (upstream's flux_special).
-    flux_type(:,psi_)=flux_tvdlf
-    do idir=1,ndir
-       flux_type(idir,mag(idir))=flux_tvdlf
-    end do
+    ! B_n and psi need no flux_tvdlf override: modify_face_states gives both
+    ! face states their exact GLM values, on which every scheme returns their
+    ! exact flux (psi, c_h**2 B_n).
     ${GPU_UPDATE_DEVICE('flux_type')}$
 
     nvector      = 2 ! No. vector vars
@@ -991,8 +988,9 @@ end subroutine addsource_geometry
   !> Eq. 42; upstream's mhd_modify_wLR), given to both face states: the exact
   !> solution of their linear Riemann problem, whose waves travel at +-c_h
   !> (c_h = cmax_global). Every Riemann solver then sees one normal field,
-  !> and the flux_tvdlf override of B_n and psi is their exact flux,
-  !> (psi, c_h**2 B_n). The pressure is kept; the energy follows the new B_n.
+  !> and with no jump left in B_n and psi every scheme returns their exact
+  !> flux, (psi, c_h**2 B_n), so they need no flux_type override. The
+  !> pressure is kept; the energy follows the new B_n.
   pure subroutine modify_face_states(uL, uR, flux_dim)
     use mod_global_parameters, only: cmax_global
     ${GPU_ROUTINE_SEQ()}$
@@ -1224,9 +1222,8 @@ end subroutine estimate_speeds_hllc
 !> and the magnetic field in the star region is B_hll on both sides of the
 !> contact. Every slot without a star-state formula of its own (B, psi and the
 !> HYPERTC heat fluxes) takes U* = U_hll, which makes its flux exactly the HLL
-!> flux. B_n and psi are overwritten afterwards by the flux_type override in
-!> riemann_hllc_prim, so they get the same LLF flux as under 'hll' (upstream
-!> instead zeroes them in the star region).
+!> flux. For B_n and psi, which modify_face_states makes equal on both sides,
+!> that is their exact flux (psi, c_h**2 B_n), as under 'hll'.
 !> uL/uR are primitive on entry and conservative on exit. degenerate is set
 !> when sR - sL vanishes, and F is then left for the caller to replace with
 !> its LLF fallback.
@@ -1365,9 +1362,9 @@ end subroutine estimate_speeds_hlld
 !> (Li 2005 Eq. 33), as upstream and as hllc_flux; on the face states of
 !> modify_face_states it is the face's B_n. Every slot without a
 !> star-state formula of its own (psi, B_n, the HYPERTC heat fluxes) takes
-!> U* = U** = U_hll, which makes its flux exactly the HLL flux; B_n and psi are
-!> then overwritten by the flux_type override in riemann_hlld_prim, as under
-!> 'hll' and 'hllc'. Unlike upstream, the pole of Eqs. 44-47 (sK meeting the
+!> U* = U** = U_hll, which makes its flux exactly the HLL flux; for B_n and
+!> psi, equal on both sides after modify_face_states, that is their exact
+!> flux, as under 'hll' and 'hllc'. Unlike upstream, the pole of Eqs. 44-47 (sK meeting the
 !> star Alfven speed) is regularised, see hlld_star_state.
 !> uL/uR are primitive on entry and conservative on exit. degenerate is set
 !> when sR - sL vanishes, and F is then left for the caller to replace with

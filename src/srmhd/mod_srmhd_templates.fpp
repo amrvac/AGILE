@@ -260,12 +260,9 @@
        call mpistop("phys_check error: flux_type has wrong shape")
     end if
 
-    ! B_n and psi take the LLF flux, which on the equal face states that
-    ! modify_face_states gives them is exact.
-    flux_type(:,psi_)=flux_tvdlf
-    do idir=1,ndir
-       flux_type(idir,mag(idir))=flux_tvdlf
-    end do
+    ! B_n and psi need no flux_tvdlf override: modify_face_states gives both
+    ! face states their exact GLM values, on which every scheme returns their
+    ! exact flux (psi, c_h**2 B_n).
     ${GPU_UPDATE_DEVICE('flux_type')}$
 
     nvector      = 2 ! No. vector vars
@@ -693,10 +690,10 @@ end subroutine addsource_local
   !> Eq. 42), given to both face states, as mhd's modify_face_states. In
   !> srmhd too B and psi are the same in primitive and conservative variables
   !> and get_flux gives them the fluxes (psi, c_h**2 B_n), c_h = cmax_global,
-  !> so their linear Riemann problem and its exact solution are mhd's. The
-  !> flux_tvdlf override of B_n and psi is then their exact flux. mu and lfac, which
-  !> fix_prim_state rebuilds, do not depend on B, so the order of the two
-  !> steps does not matter.
+  !> so their linear Riemann problem and its exact solution are mhd's, and
+  !> tvdlf and hll then return their exact flux without a flux_type override.
+  !> mu and lfac, which fix_prim_state rebuilds, do not depend on B, so the
+  !> order of the two steps does not matter.
   pure subroutine modify_face_states(uL, uR, flux_dim)
     use mod_global_parameters, only: cmax_global
     ${GPU_ROUTINE_SEQ()}$
