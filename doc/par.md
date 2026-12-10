@@ -1177,6 +1177,7 @@ equations of state.
   mhd_hyperbolic_thermal_conduction_anisotropic= F | T  ! compile time, implies the above
   tc_kappa_par= -1 | DOUBLE              ! > 0: constant parallel conductivity
   tc_kappa_perp= -1 | DOUBLE             ! > 0: constant perpendicular conductivity
+  tc_kappa_perp_factor= 1 | DOUBLE       ! multiplies the Braginskii kappa_perp, capped at kappa_par
   mhd_energy_only= F | T                 ! compile time: evolve the energy equation only
   He_abundance= 0.1 | DOUBLE from 0 to 1 ! He/H number ratio
   H_ion_fr= 1 | DOUBLE                   ! H+/(H+ + H)

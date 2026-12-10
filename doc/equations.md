@@ -384,9 +384,9 @@ switch above) evolves the full heat-flux vector **q** instead, which then
 enters the energy flux directly, and relaxes
 its parallel and perpendicular parts separately, each with its own
 saturation and τ. The perpendicular conductivity is
-κ_⊥ = κ_∥/(1 + χ²), with the magnetisation χ = C_χ B T^(3/2)/ρ (code
-units; C_χ is set in `phys_units`), or the constant **tc_kappa_perp** when
-that is set positive. Both conductivity coefficients κ_∥,0 and C_χ are
+κ_⊥ = min(f κ_∥/(1 + χ²), κ_∥), with the magnetisation χ = C_χ B T^(3/2)/ρ (code
+units; C_χ is set in `phys_units`) and the factor f = **tc_kappa_perp_factor**
+(default 1), or the constant **tc_kappa_perp** when that is set positive. Both conductivity coefficients κ_∥,0 and C_χ are
 derived from the units and are not parameters.
 
 ### Divergence B source treatments {: #eq_divB_fix }
@@ -707,9 +707,9 @@ switch above) evolves the full heat-flux vector **q** instead, which then
 enters the energy flux directly, and relaxes
 its parallel and perpendicular parts separately, each with its own
 saturation and τ. The perpendicular conductivity is
-κ_⊥ = κ_∥/(1 + χ²), with the magnetisation χ = C_χ B T^(3/2)/ρ (code
-units; C_χ is set in `phys_units`), or the constant **tc_kappa_perp** when
-that is set positive. Both conductivity coefficients κ_∥,0 and C_χ are
+κ_⊥ = min(f κ_∥/(1 + χ²), κ_∥), with the magnetisation χ = C_χ B T^(3/2)/ρ (code
+units; C_χ is set in `phys_units`) and the factor f = **tc_kappa_perp_factor**
+(default 1), or the constant **tc_kappa_perp** when that is set positive. Both conductivity coefficients κ_∥,0 and C_χ are
 derived from the units and are not parameters.
 
 ### Divergence B source treatments {: #eq_divB_fix }
