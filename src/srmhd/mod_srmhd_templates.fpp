@@ -260,7 +260,8 @@
        call mpistop("phys_check error: flux_type has wrong shape")
     end if
 
-    ! BnormLF fix:
+    ! B_n and psi take the LLF flux, which on the equal face states that
+    ! modify_face_states gives them is exact.
     flux_type(:,psi_)=flux_tvdlf
     do idir=1,ndir
        flux_type(idir,mag(idir))=flux_tvdlf
@@ -685,6 +686,35 @@ end subroutine addsource_local
     end if
 
   end subroutine fix_prim_state
+#:enddef
+
+#:def modify_face_states()
+  !> GLM face values of B_n and psi (Dedner et al. 2002, JCP 175, 645,
+  !> Eq. 42), given to both face states, as mhd's modify_face_states. In
+  !> srmhd too B and psi are the same in primitive and conservative variables
+  !> and get_flux gives them the fluxes (psi, c_h**2 B_n), c_h = cmax_global,
+  !> so their linear Riemann problem and its exact solution are mhd's. The
+  !> flux_tvdlf override of B_n and psi is then their exact flux. mu and lfac, which
+  !> fix_prim_state rebuilds, do not depend on B, so the order of the two
+  !> steps does not matter.
+  pure subroutine modify_face_states(uL, uR, flux_dim)
+    use mod_global_parameters, only: cmax_global
+    ${GPU_ROUTINE_SEQ()}$
+    real(dp), intent(inout) :: uL(nw_phys), uR(nw_phys)
+    integer,  intent(in)    :: flux_dim
+
+    real(dp) :: bn, psi
+
+    bn  = 0.5_dp*(uL(iw_mag(flux_dim)) + uR(iw_mag(flux_dim)) &
+          - (uR(psi_) - uL(psi_))/cmax_global)
+    psi = 0.5_dp*(uL(psi_) + uR(psi_) &
+          - cmax_global*(uR(iw_mag(flux_dim)) - uL(iw_mag(flux_dim))))
+    uL(iw_mag(flux_dim)) = bn
+    uR(iw_mag(flux_dim)) = bn
+    uL(psi_) = psi
+    uR(psi_) = psi
+
+  end subroutine modify_face_states
 #:enddef
 
 
