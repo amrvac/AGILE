@@ -212,6 +212,12 @@
     end do
 
     ${GPU_UPDATE_DEVICE('mhd_energy, mhd_gamma, mhd_glm_alpha, mhd_glm_extended, mhd_gravity, mhd_n_tracer, mhd_radiative_cooling, He_abundance, mhd_eta, mhd_source_usr, mhd_resistivity')}$
+#:if defined('RESISTIVE') and GEOM != 'Cartesian'
+    ! J = curl B and the diffusion term eta lapl(B) in addsource_compact are
+    ! Cartesian formulas: in curvilinear coordinates both lack the curvature
+    ! terms (and eta_usr's neighbours at x +- dx mix angles with lengths).
+    call mpistop("mhd_resistivity (and mhd_eta_usr) support only Cartesian geometry.")
+#:endif
 #:if defined('EGLM') and defined('MHD_ENERGY_ONLY')
     call mpistop("mhd_glm_extended is not compatible with mhd_energy_only.")
 #:endif
@@ -570,13 +576,6 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, q
 #:endif
 #:if defined('EGLM')
   real(dp)                 :: gpsi(3), divb
-  #:if GEOM != 'Cartesian'
-  real(dp)                 :: h, rmid
-  #:endif
-  #:if GEOM == 'spherical'
-  real(dp)                 :: u, k, tmid
-  integer                  :: iter
-  #:endif
 #:endif
 #:if defined('HYPERTC')
     real(dp) :: Te_c, rho_c, pth_c
@@ -691,40 +690,18 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, q
      divb = (wCTprim1(iw_mag(1),3)-wCTprim1(iw_mag(1),1))/(2.0_dp*dx(1))&
            +(wCTprim2(iw_mag(2),3)-wCTprim2(iw_mag(2),1))/(2.0_dp*dx(2))&
            +(wCTprim3(iw_mag(3),3)-wCTprim3(iw_mag(3),1))/(2.0_dp*dx(3))
-#:if GEOM != 'Cartesian'
-     ! The terms of the varying face areas: div B = ... + (2 B_r + cot(theta)
-     ! B_theta)/r in spherical, + B_r/r in cylindrical coordinates. They have to
-     ! be taken at the r and theta that dx is built on, the face midpoints
-     ! (bgeo%ds = (dr, r_c dtheta, r_c sin(theta_c) dphi), or (dr, dz, r_c dphi)):
-     ! only then does a uniform field, whose curvature terms cancel those
-     ! of the angular derivatives, give div B = O(h**2) up to the axis. x is
-     ! the volume barycentre instead (2 dr/3 against dr/2 in a cylindrical cell
-     ! on the axis, which would leave div B = O(1/dr) there), so the midpoints
-     ! are recovered from it and the physical spacing, exactly for r_c in
-     ! cylindrical, by iteration otherwise.
-     h = dx(1)
-  #:if GEOM == 'cylindrical'
-     ! rbar = r_c + h**2/(12 r_c)
-     rmid = 0.5_dp*(x(1) + sqrt(max(x(1)**2 - h**2/3.0_dp, 0.0_dp)))
-     divb = divb + wCTprim1(iw_mag(1),2) / rmid
-  #:else
-     ! rbar = r_c + r_c h**2/(6 r_c**2 + h**2/2); contracts as (h/r)**2
-     rmid = x(1)
-     do iter = 1, 4
-        rmid = x(1) - rmid*h**2/(6.0_dp*rmid**2 + 0.5_dp*h**2)
-     end do
-     ! tbar = theta_c + cot(theta_c) k, k = (sin u - u cos u)/sin u,
-     ! u = dtheta/2 (POLAR_BARYCENTRE); Newton, f' >= 2/3 even on the axis
-     u = 0.5_dp*dx(2)/rmid
-     k = (sin(u) - u*cos(u))/sin(u)
-     tmid = x(2)
-     do iter = 1, 4
-        tmid = tmid - (tmid + k*cos(tmid)/sin(tmid) - x(2)) &
-             / (1.0_dp - k/sin(tmid)**2)
-     end do
+#:if GEOM == 'spherical'
+     ! The terms of the varying face areas, div B = ... + (2 B_r + cot(theta)
+     ! B_theta)/r, at the cell's barycentre x: dx = bgeo%ds is the extent
+     ! through that same point, (dr, r dtheta, r sin(theta) dphi), so for a
+     ! uniform field they cancel the angular differences above to O(h**2),
+     ! up to the axis (where r, theta of the barycentre stay > 0).
      divb = divb + (2.0_dp*wCTprim1(iw_mag(1),2) &
-          + wCTprim1(iw_mag(2),2)*cos(tmid)/sin(tmid)) / rmid
-  #:endif
+          + wCTprim1(iw_mag(2),2)*cos(x(2))/sin(x(2))) / x(1)
+#:elif GEOM == 'cylindrical'
+     ! div B = ... + B_r/r at the barycentre, as for spherical above
+     ! (dx = (dr, dz, r dphi) through it; r > 0 also on the axis).
+     divb = divb + wCTprim1(iw_mag(1),2) / x(1)
 #:endif
      do idir = 1,3
         wnew(iw_e) = wnew(iw_e)-qdt*wCTprim1(iw_mag(idir),2)*gpsi(idir)

@@ -160,10 +160,12 @@ Things to know when writing a curvilinear case:
 - `ndim = 3` always, so curvilinear means full 3D with `ndir = 3`.
 - **`ps(igrid)%x` is the cell's volume barycentre, not its face midpoint**, so
   `x +/- dx/2` is not a face; rebuild faces from `rnode` (block corner + index)
-  as `mod_finite_volume` and `calc_x` do. `bgeo%ds` (the CFL length used by
-  `setdt`) deliberately stays on the midpoint. `divvector`/`curlvector` in
-  `src/mod_geometry.fpp` still assume midpoints; they are not on any exercised
-  path.
+  as `mod_finite_volume` and `calc_x` do. `bgeo%ds` is the physical extent
+  through the barycentre (`r̄ dθ`, `r̄ sin θ̄ dφ`), so differences over it (the
+  source terms' `dx`) are derivatives at `x`. It is **not** the CFL length:
+  `setdt` uses V/A per direction (`dvolume` over the larger `surfaceC`),
+  which on an axis is a third below `ds`. `divvector`/`curlvector` in
+  `src/mod_geometry.fpp` are not on any exercised path.
 
 ### Geometry storage
 
@@ -215,8 +217,11 @@ in `s` untouched.
   `dAdV = (A_upper - A_lower)/dV`, which are exactly the volume averages of the
   continuous `2/r`, `cot(theta)/r`, `1/r` — this makes the scheme
   well-balanced and independent of the stored position `x` (unused there).
-  rho and ffhd have empty source terms (scalars). ffhd's optional `PDIVB` term
-  is **not** correct in curvilinear coordinates.
+  rho and ffhd have empty source terms (scalars). ffhd's optional `PDIVB`
+  term and mhd's extended GLM add the curvature terms of div b / div B at
+  `x`, consistent with the barycentric `ds`. mhd resistivity (`mhd_eta_usr`
+  included) is Cartesian-only and stops in a curvilinear build: its curl and
+  Laplacian are the Cartesian formulas.
 - SRHD/SRMHD primitives hold `u^i = lfac*v^i`; the SRMHD stress uses the
   lab-frame `B^2` in `W = rho h lfac^2 + B^2` (correct, not a slip).
 - **Refluxing** (`src/mod_fix_conserve.fpp`) stores `qdt*f/dx` in Cartesian and

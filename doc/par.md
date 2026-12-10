@@ -1137,8 +1137,9 @@ The frozen field direction is not a parameter: a case supplies it through
 `usr_set_nwextra` in its `mod_usr.fpp`, see
 [Setting the frozen field](equations.html#eq_ffhd_bhat). The conductivity of
 `ffhd_hyperbolic_thermal_conduction` is Spitzer's, derived from the units.
-`ffhd_pdivb` computes div(b) as a plain finite difference, which is correct
-on a Cartesian grid only. `ffhd_partial_ionization` is still accepted but
+`ffhd_pdivb` computes div(b) by finite differences over the physical cell
+extent, plus the curvature terms (2b_r + cot θ b_θ)/r or b_r/r in spherical
+and cylindrical coordinates. `ffhd_partial_ionization` is still accepted but
 has no effect.
 
 ## srhd_list {: #par_srhdlist }
@@ -1167,7 +1168,7 @@ equations of state.
   mhd_n_tracer= 0 | INTEGER              ! compile time: passive tracers
   mhd_glm_alpha= 0.5 | DOUBLE in [0,1]   ! GLM div B cleaning: diffusive/advective time scale
   mhd_glm_extended= F | T                ! compile time: Dedner's extended GLM source terms
-  mhd_resistivity= F | T                 ! compile time: resistive terms
+  mhd_resistivity= F | T                 ! compile time: resistive terms (Cartesian only)
   mhd_eta= 0 | DOUBLE                    ! uniform resistivity, with mhd_resistivity
   mhd_eta_usr= F | T                     ! compile time: eta_usr in mod_usr (mhd_eta = its maximum)
   mhd_gravity= F | T                     ! compile time: gravity_field in mod_usr

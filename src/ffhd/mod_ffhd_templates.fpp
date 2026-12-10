@@ -438,6 +438,21 @@ subroutine addsource_nonlocal(qdt, dtfactor, qtC, wCTprim, qt, wnew, x, dx, idir
      ! > p*divb 
      mag5(1:5) = wCTprim(iw_b1-1+idir,1:5)
      divb = (8*mag5(4)-8*mag5(2)-mag5(5)+mag5(1))/12.0_dp/dx(idir)
+#:if GEOM == 'spherical' or GEOM == 'cylindrical'
+     ! In a curvilinear build dx is the physical extent through the cell's
+     ! barycentre x, where b-hat is also evaluated, so the difference above is
+     ! d(b_idir)/ds_idir there. div b-hat adds the terms of the varying face
+     ! areas, once per cell (with idir = 1): (2 b_r + cot(theta) b_theta)/r
+     ! in spherical, b_r/r in cylindrical coordinates, as mhd's extended GLM.
+     if (idir == 1) then
+  #:if GEOM == 'spherical'
+        divb = divb + (2.0_dp*wCTprim(iw_b1,3) &
+             + wCTprim(iw_b1+1,3)*cos(x(2))/sin(x(2))) / x(1)
+  #:else
+        divb = divb + wCTprim(iw_b1,3) / x(1)
+  #:endif
+     end if
+#:endif
      wnew(iw_mom(1)) = wnew(iw_mom(1)) + qdt*wCTprim(iw_e,3)*divb
 #:endif
 
