@@ -395,7 +395,8 @@ level (`fix_conserve_at_step`).
   `&mhd_list` enter b = 1 + H_ion_fr + He_abundance (...), the particles per
   hydrogen nucleus in p = b n kB T; the defaults give the old
   b = 2 + 3 He_abundance, and `He_abundance = 0, H_ion_fr = 0` gives
-  Legolas' p = n k T.
+  Legolas' p = n k T. `&ffhd_list` takes the same three fractions with the
+  same b, so an ffhd twin of an mhd case shares its units.
 
 ## Scalar advection (`phys = 'rho'`)
 
