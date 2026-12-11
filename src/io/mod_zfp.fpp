@@ -1,5 +1,14 @@
 module mod_zfp
 
+!> Our error criterion is
+!>   |Q-q| <= rel_tol*(|q|+rel_eps*M|q|),
+!> for data q, compressed data Q, and M a max over a block.
+!> A block is made up of smaller 4^3 ZFP blocks which we call 'chunks'. A block
+!> is padded by copying the interior edge over, so padding does not affect
+!> maxima. We write m for a max over a chunk (in discussion below).
+!> We use ZFP in fixed precision mode, which is parameterized by an integer
+!> precision paramater p in [1,64].
+
 #:if defined('COMPRESS_ZFP')
   use, intrinsic :: iso_c_binding
   use zfp
@@ -51,6 +60,41 @@ contains
     integer             :: np
     np = ((n+3)/4)*4
   end function zfp_padded_dim
+
+  !> Theorem 5.2 in https://doi.org/10.1137/18M1168832 states that for finite,
+  !> normal data q (and not too close to the underflow limit), if p is at most
+  !> some value depending on the float type, then
+  !> |Q-q| <= K_p m|q|, and they describe this K_p.
+  !> Now m|q| <= M|q|, so |Q-q| <= K_p M|q|.
+  !> Our allowed |Q-q| is >= rel_tol rel_eps M|q|, since |q| >= 0.
+  !> Now if we choose p such that K_p <= rel_tol rel_eps, then
+  !>   actual |Q-q| <= K_p M|q| <= rel_tol rel_eps M|q| <= allowed |Q-q|.
+  !> Here K_p M|q| <= allowed |Q-q| gives an upper limit on the required p, and
+  !> this function returns the smallest said p for our criterion, or 64 if not
+  !> applicable.
+  pure function zfp_guaranteed_prec(rel_tol, rel_eps, write_dp) result(p)
+    double precision, intent(in) :: rel_tol, rel_eps
+    logical, intent(in)          :: write_dp
+    integer                      :: p
+
+    ! mantissa bits, block integer bits, dimension
+    integer          :: n_mant, q_int
+    integer, parameter :: d = 3
+    double precision :: eps_mant, eps_int, eps_p, k_l, k_p
+
+    n_mant = merge(53, 24, write_dp)
+    q_int = merge(62, 30, write_dp)
+    eps_mant = 2.0d0**(1-n_mant)
+    eps_int = 2.0d0**(1-q_int)
+    k_l = 7.0d0/4.0d0*(2**d-1)
+    do p = 1, q_int-2*d+2
+      eps_p = 2.0d0**(1-p)
+      k_p = (15.0d0/4.0d0)**d*((1+eps_mant)*(8.0d0/3.0d0*eps_p+&
+          eps_int*(1+8.0d0/3.0d0*eps_p)*(k_l*(1+eps_int)+1))+eps_mant)
+      if (k_p <= rel_tol*rel_eps) return
+    end do
+    p = 64
+  end function zfp_guaranteed_prec
 
   !> Worst case (compression ratio 1) number of bytes of a compressed field,
   !> with header. (nx, ny, nz) are unpadded.
@@ -134,11 +178,7 @@ contains
   ('dp', 'double precision', 'zFORp_type_double', '.true.'), &
   ('sp', 'real(kind=4)', 'zFORp_type_float', '.false.')]
 
-  !> Compress a field q as Q into buf(buf_start:) at the smallest* ZFP precision
-  !> p in [1, 64] satisfying
-  !>   |Q - q| <= rel_tol*(|q| + rel_eps*max|q|)
-  !> in every cell of the block, max|q| over the block, with rel_tol and
-  !> rel_eps user-side parameters.
+  !> Find the smallest p satisfying our criterion.
   !> Returns the stream's byte count.
   !> The given prec is the first guess for p on entry if in [1, 64], otherwise
   !> we make a guess based on rel_tol. On return prec is p.
@@ -148,8 +188,8 @@ contains
   !> guess is right, a few more when it is close, at most ~13. Converges faster
   !> than simple bisection, typically takes 3 steps, although bisection has a
   !> better worst case of log2(64) = 6 steps.
-  !> When rel_tol is below about epsilon/rel_eps it may not be
-  !> attainable in every block in a worst case scenario. Then p = 64 is used.
+  !> p_max = zfp_guaranteed_prec always satisfies the inequality, so it is
+  !> accepted without measuring.
   !> *: The smallest p is found when compressed size increases monotonically
   !>    with p, which is almost always true. If false, a solution to the
   !>    inequality is still found, but may not be optimal.
@@ -164,7 +204,7 @@ contains
     integer(kind=8)              :: nbytes
 
     integer(kind=1), allocatable :: swap(:)
-    integer          :: i, j, k, px, py, pz, p, p0, lo, hi, step
+    integer          :: i, j, k, px, py, pz, p, p0, p_max, lo, hi, step
     integer(kind=8)  :: trial_nbytes, best_nbytes
     double precision :: l_max, rel_tol_measured
     logical          :: pass
@@ -197,14 +237,16 @@ contains
     ! hi: the smallest precision known to pass
     lo = 0
     hi = 65
+    p_max = zfp_guaranteed_prec(rel_tol, rel_eps, ${IS_DP}$)
     p0 = prec
     if (p0 < 1 .or. p0 > 64) then
       ! We estimate p0. We expect rel_tol >= c*2^-p for p bitplanes and c some
       ! constant. Pattern appears to hold quite well for reasonable values of
       ! rel_tol, and we find c around 6 for the doubleGEM3D MHD setup, so using
       ! that for now. This only really matters if no estimate is given by prec.
-      p0 = min(64, max(1, ceiling(log(6.0d0/rel_tol)/log(2.0d0))))
+      p0 = max(1, ceiling(log(6.0d0/rel_tol)/log(2.0d0)))
     end if
+    p0 = min(p0, p_max)
     p = p0
     step = 1
     best_nbytes = 0
@@ -212,14 +254,17 @@ contains
     do
       trial_nbytes = compress_padded(c_loc(pad_${K}$), ${ZTYPE}$,&
           px, py, pz, p, trial_buf, 1_8, stream_nbytes)
-      rel_tol_measured = rel_tol_measured_${K}$(trial_nbytes, w, nx, ny, nz,&
-          l_max, rel_eps)
-      pass = rel_tol_measured <= rel_tol
+      if (p == p_max) then
+        pass = .true.
+      else
+        rel_tol_measured = rel_tol_measured_${K}$(trial_nbytes, w, nx, ny, nz,&
+            l_max, rel_eps)
+        pass = rel_tol_measured <= rel_tol
+      end if
 
-      if (pass .or. p == 64) then
-        ! Keep the stream of the last one that passes, or 64 if none pass, so
-        ! that we don't have to recompress at the end. Instead of copying, just
-        ! swap the pointers.
+      if (pass) then
+        ! Keep the stream of the last one that passes, so that we don't have
+        ! to recompress at the end. Instead of copying, just swap the pointers.
         best_nbytes = trial_nbytes
         call move_alloc(trial_buf, swap)
         call move_alloc(best_buf, trial_buf)
@@ -240,7 +285,7 @@ contains
       if (hi == lo+1) exit
       if (hi == 65) then
         ! mode 1
-        p = min(64, p0+step)
+        p = min(p_max, p0+step)
         step = 2*step
       else if (lo == 0) then
         ! mode 2
@@ -256,7 +301,7 @@ contains
         call mpistop("mod_zfp: compressed stream exceeds the field buffer")
     buf(buf_start:buf_start+best_nbytes-1) = best_buf(1:best_nbytes)
     nbytes = best_nbytes
-    prec = min(hi, 64)
+    prec = hi
   end function zfp_compress_field_adaptive_${K}$
 
   !> Decompress the trial_buf stream and measure the smallest effective
