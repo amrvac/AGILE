@@ -454,9 +454,9 @@ reconstruction of the primitive variables:
   energy equation (`mhd_energy = T`) and not with `MHD_ENERGY_ONLY`.
 
 Any other name stops the run, and so does a scheme the physics module does
-not support. In `mhd`, GLM's `psi` and the normal field take the same flux
-under every scheme, from their GLM face values (Dedner et al. 2002, Eq. 42),
-as upstream. See the
+not support. In `mhd` and `srmhd`, GLM's `psi` and the normal field take the
+same flux under every scheme, from their GLM face values (Dedner et al. 2002,
+Eq. 42), as upstream does for `mhd`. See the
 [table of solvers per module](equations.html#eq_list_physics).
 
 `flux_scheme` is an array with one entry per refinement level, as upstream,
