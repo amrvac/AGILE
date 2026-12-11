@@ -516,8 +516,8 @@ fypp define consumed by `src/physics/mod_physics.fpp` and the per-physics
   do: the logs of the two must match exactly, not just within tolerance.
   Every face state comes from `muscl_reconstruct_prim`, which ends with the
   physics' `fix_prim_state` (each state alone) and `modify_face_states`
-  (both together: in mhd the GLM values of B_n and psi, which srmhd still
-  lacks). Do not build face states anywhere else.
+  (both together: in mhd and srmhd the GLM values of B_n and psi). Do not
+  build face states anywhere else.
 - `src/amr/` — the block-based octree AMR machinery: forest/tree bookkeeping
   (`mod_forest.fpp`), refinement/coarsening, load balancing, space-filling
   curve ordering, flux correction at refinement boundaries
