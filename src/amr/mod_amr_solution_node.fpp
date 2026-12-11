@@ -538,16 +538,14 @@ contains
     ! dx, dvolume or ds is allocated there.
     ! dx is the extent of the cell in the same units as the matching component
     ! of x, so its radial entry is the physical width ds1, not the logical one.
-    ! ds is the physical extent of the cell in each direction, and setdt turns
-    ! it into the CFL length. It is deliberately taken at the *midpoint* of the
-    ! cell, not at the barycentre stored in x: a cell size is a geometric
-    ! extent, so the argument that puts the state at the barycentre says
-    ! nothing about it, and using the barycentre would quietly relax the
-    ! timestep. That is not academic at the polar axis, where the barycentre
-    ! sits dtheta/6 further out than the midpoint and sin(theta_bar) runs about
-    ! a third above sin(theta_c) in the first cell - which is exactly the cell
-    ! whose vanishing ds(3) sets dt for the whole run.
-    ${GPU_PARALLEL_LOOP("collapse(3) private(e1,e2,fL,fR,rc,ds1,rbar)")}$
+    ! ds is the physical extent of the cell in each direction, taken through
+    ! its volume barycentre, the point x stands for: (dr, rbar dtheta,
+    ! rbar sin(theta_bar) dphi), or (dr, dz, rbar dphi). Central differences
+    ! of cell values over ds (the source terms' dx) are then physical
+    ! derivatives at x, consistent with geometric factors evaluated at x.
+    ! It is not the CFL length: setdt takes that from dvolume and surfaceC,
+    ! which on an axis is a third below this extent.
+    ${GPU_PARALLEL_LOOP("collapse(3) private(e1,e2,fL,fR,rc,ds1,rbar" + (",uu,tbar" if GEOM == 'spherical' else "") + ")")}$
     do ix3=ixGextmin3,ixGextmax3
        do ix2=ixGextmin2,ixGextmax2
           do ix1=ixGextmin1,ixGextmax1
@@ -563,13 +561,14 @@ contains
              bgeo%dvolume(ix1,ix2,ix3,igrid) = dabs(rc)*ds1*d2*d3
              bgeo%ds(ix1,ix2,ix3,1,igrid)  = ds1
              bgeo%ds(ix1,ix2,ix3,2,igrid)  = d2
-             bgeo%ds(ix1,ix2,ix3,3,igrid)  = rc*d3
+             bgeo%ds(ix1,ix2,ix3,3,igrid)  = rbar*d3
 #:else
              bgeo%dvolume(ix1,ix2,ix3,igrid) = (rc*rc+ds1*ds1/12.0d0)*ds1 &
                   *two*dabs(dsin(e2))*dsin(half*d2)*d3
+             @:POLAR_BARYCENTRE(e2, d2)
              bgeo%ds(ix1,ix2,ix3,1,igrid)  = ds1
-             bgeo%ds(ix1,ix2,ix3,2,igrid)  = rc*d2
-             bgeo%ds(ix1,ix2,ix3,3,igrid)  = rc*dsin(e2)*d3
+             bgeo%ds(ix1,ix2,ix3,2,igrid)  = rbar*d2
+             bgeo%ds(ix1,ix2,ix3,3,igrid)  = rbar*dsin(tbar)*d3
 #:endif
           end do
        end do

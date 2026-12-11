@@ -1137,8 +1137,9 @@ The frozen field direction is not a parameter: a case supplies it through
 `usr_set_nwextra` in its `mod_usr.fpp`, see
 [Setting the frozen field](equations.html#eq_ffhd_bhat). The conductivity of
 `ffhd_hyperbolic_thermal_conduction` is Spitzer's, derived from the units.
-`ffhd_pdivb` computes div(b) as a plain finite difference, which is correct
-on a Cartesian grid only. `ffhd_partial_ionization` is still accepted but
+`ffhd_pdivb` computes div(b) by finite differences over the physical cell
+extent, plus the curvature terms (2b_r + cot θ b_θ)/r or b_r/r in spherical
+and cylindrical coordinates. `ffhd_partial_ionization` is still accepted but
 has no effect.
 
 ## srhd_list {: #par_srhdlist }
@@ -1191,7 +1192,7 @@ equations of state.
 ### Magnetic field divergence {: #par_divbfix }
 AGILE controls div **B** with GLM (Dedner et al. 2002): an extra variable
 `psi` carries divergence errors away and damps them, at a rate set by
-`mhd_glm_alpha`. `mhd_glm_extended=.true.` (compile time, Cartesian only)
+`mhd_glm_alpha`. `mhd_glm_extended=.true.` (compile time, any geometry)
 adds the extended source terms (EGLM), so that the cleaning does not change
 the thermal energy. There is no other div B treatment. See [Divergence B
 source treatments](equations.html#eq_divB_fix).
