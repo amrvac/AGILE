@@ -96,9 +96,12 @@ written in terms of those so the expressions stay algebraically exact for any
 face pair. Three places in the tree that assumed `x ± dx/2` was a face -- the
 face coordinates handed to the Riemann solver in `mod_finite_volume`, the VTU
 corner grid in `calc_x`, and `fill_geometry_device` itself -- rebuild the face
-from `rnode` instead. `bgeo%ds` deliberately stays on the cell midpoint: it is
-a geometric extent that `setdt` turns into the CFL length, and following the
-barycentre there would quietly relax the timestep.
+from `rnode` instead. `bgeo%ds` is the cell's physical extent through the
+barycentre, (dr, r̄ dθ, r̄ sin θ̄ dφ) or (dr, dz, r̄ dφ), so that central
+differences over it are derivatives at `x`. It is not the CFL length: `setdt`
+takes that per direction from the update itself, as V/A with A the larger of
+the cell's two faces in that direction, which in a cell on an axis is about
+a third below the extent through the barycentre.
 
 ## Why curvilinear coordinates need extra source terms {: #geom_why_sources }
 

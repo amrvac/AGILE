@@ -167,10 +167,12 @@ Things to know when writing a curvilinear case:
 - `ndim = 3` always, so curvilinear means full 3D with `ndir = 3`.
 - **`ps(igrid)%x` is the cell's volume barycentre, not its face midpoint**, so
   `x +/- dx/2` is not a face; rebuild faces from `rnode` (block corner + index)
-  as `mod_finite_volume` and `calc_x` do. `bgeo%ds` (the CFL length used by
-  `setdt`) deliberately stays on the midpoint. `divvector`/`curlvector` in
-  `src/mod_geometry.fpp` still assume midpoints; they are not on any exercised
-  path.
+  as `mod_finite_volume` and `calc_x` do. `bgeo%ds` is the physical extent
+  through the barycentre (`r̄ dθ`, `r̄ sin θ̄ dφ`), so differences over it (the
+  source terms' `dx`) are derivatives at `x`. It is **not** the CFL length:
+  `setdt` uses V/A per direction (`dvolume` over the larger `surfaceC`),
+  which on an axis is a third below `ds`. `divvector`/`curlvector` in
+  `src/mod_geometry.fpp` are not on any exercised path.
 
 ### Geometry storage
 
@@ -222,8 +224,18 @@ in `s` untouched.
   `dAdV = (A_upper - A_lower)/dV`, which are exactly the volume averages of the
   continuous `2/r`, `cot(theta)/r`, `1/r` — this makes the scheme
   well-balanced and independent of the stored position `x` (unused there).
-  rho and ffhd have empty source terms (scalars). ffhd's optional `PDIVB` term
-  is **not** correct in curvilinear coordinates.
+  rho and ffhd have empty source terms (scalars). ffhd's optional `PDIVB`
+  term and mhd's extended GLM add the curvature terms of div b / div B at
+  `x`, consistent with the barycentric `ds`. mhd resistivity (`mhd_eta_usr`
+  included) has curvilinear curl and vector Laplacian in `addsource_compact`,
+  which receives the stencil positions `xs1..xs3` (`bgeo%x`) for its unevenly
+  spaced three-point formulas; in phi it uses weights exact for cos/sin phi,
+  without which the axis cells do not converge. Tests: `diffusion.par` in
+  `mhd/cylindrical_pole` and `mhd/spherical_pole` (analytic decay through the
+  axis). Judge such operators on exact data (a replica of the formulas), not
+  only by the difference of two runs: near an axis the operator diffuses the
+  ideal scheme's own axis error, which looks like a non-converging error of
+  the change.
 - SRHD/SRMHD primitives hold `u^i = lfac*v^i`; the SRMHD stress uses the
   lab-frame `B^2` in `W = rho h lfac^2 + B^2` (correct, not a slip).
 - **Refluxing** (`src/mod_fix_conserve.fpp`) stores `qdt*f/dx` in Cartesian and
@@ -390,7 +402,8 @@ level (`fix_conserve_at_step`).
   `&mhd_list` enter b = 1 + H_ion_fr + He_abundance (...), the particles per
   hydrogen nucleus in p = b n kB T; the defaults give the old
   b = 2 + 3 He_abundance, and `He_abundance = 0, H_ion_fr = 0` gives
-  Legolas' p = n k T.
+  Legolas' p = n k T. `&ffhd_list` takes the same three fractions with the
+  same b, so an ffhd twin of an mhd case shares its units.
 
 ## Scalar advection (`phys = 'rho'`)
 
@@ -510,8 +523,8 @@ fypp define consumed by `src/physics/mod_physics.fpp` and the per-physics
   do: the logs of the two must match exactly, not just within tolerance.
   Every face state comes from `muscl_reconstruct_prim`, which ends with the
   physics' `fix_prim_state` (each state alone) and `modify_face_states`
-  (both together: in mhd the GLM values of B_n and psi, which srmhd still
-  lacks). Do not build face states anywhere else.
+  (both together: in mhd and srmhd the GLM values of B_n and psi). Do not
+  build face states anywhere else.
 - `src/amr/` — the block-based octree AMR machinery: forest/tree bookkeeping
   (`mod_forest.fpp`), refinement/coarsening, load balancing, space-filling
   curve ordering, flux correction at refinement boundaries
