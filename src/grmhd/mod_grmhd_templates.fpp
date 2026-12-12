@@ -815,9 +815,9 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, q
 
     dpsi(3) = (wCTprim3(psi_,3)-wCTprim3(psi_,1))/dx(3)/2.0d0
 
-    call get_gammainv_matrix(xloc(1), xloc(2), xloc(3), gamma_inv)
+    call get_gammainv_matrix(x(1), x(2), x(3), gamma_inv)
 
-    call get_alpha(xloc(1), xloc(2), xloc(3), alpha)
+    call get_alpha(x(1), x(2), x(3), alpha)
     
     do idir=1,3
       source= 0.0d0
