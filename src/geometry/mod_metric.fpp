@@ -165,16 +165,16 @@ contains
     if (present(iszero)) iszero = .false. !At least we cant tell with certainty
     if (present(dginvdk_iszero)) dginvdk_iszero = .false. !At least we cant tell with certainty
 
-    if (present(dginvdk)) then
-       ! d_k gamma^{ij} = - gamma^{il} (d_k gamma_{lm}) gamma^{mj}
-       dginvdk = 0.0d0
-       do m=1,3
-          do l=1,3
-             call get_g_component(l,m,x1,x2,x3,dummy,dgdk=dg,kdir=kdir)
-             dginvdk = dginvdk - gi(iin,l)*dg*gi(m,jin)
-          end do
-       end do
-    end if
+   !  if (present(dginvdk)) then
+   !     ! d_k gamma^{ij} = - gamma^{il} (d_k gamma_{lm}) gamma^{mj}
+   !     dginvdk = 0.0d0
+   !     do m=1,3
+   !        do l=1,3
+   !           call get_g_component(l,m,x1,x2,x3,dummy,dgdk=dg,kdir=kdir)
+   !           dginvdk = dginvdk - gi(iin,l)*dg*gi(m,jin)
+   !        end do
+   !     end do
+   !  end if
 
   end subroutine get_gammainv_component_numerical
   !=============================================================================
@@ -347,7 +347,6 @@ contains
   end subroutine init_metric
   !=============================================================================
   
-  !horrendously inefficient, to fix
   subroutine raise3_point(x1,x2,x3,d,u)
    ${GPU_ROUTINE_SEQ()}$
     ! Takes a covariant three-vector at coordinate x^D with ndir components d (stands for down)
@@ -455,21 +454,23 @@ contains
       u2 = u2 + u(i)**2 * g
     end do
     
-    ! Offdiagonal entries:
-    if (.not. g_is_zero(1,2)) then
-         call get_g_component(1,2, x1,x2,x3, g)
-         u2 = u2 + 2.0d0 * g * u(1)*u(2)
-    endif
-    
-    if (.not. g_is_zero(1,3)) then
-         call get_g_component(1,3, x1,x2,x3, g)
-         u2 = u2 + 2.0d0 * g * u(1)*u(3)
-    endif
-    
-    if (.not. g_is_zero(2,3)) then
-         call get_g_component(2,3, x1,x2,x3, g)
-         u2 = u2 + 2.0d0 * g * u(2)*u(3)
-    endif
+    if (.not. space_is_diagonal) then
+      ! Offdiagonal entries:
+      if (.not. g_is_zero(1,2)) then
+            call get_g_component(1,2, x1,x2,x3, g)
+            u2 = u2 + 2.0d0 * g * u(1)*u(2)
+      endif
+      
+      if (.not. g_is_zero(1,3)) then
+            call get_g_component(1,3, x1,x2,x3, g)
+            u2 = u2 + 2.0d0 * g * u(1)*u(3)
+      endif
+      
+      if (.not. g_is_zero(2,3)) then
+            call get_g_component(2,3, x1,x2,x3, g)
+            u2 = u2 + 2.0d0 * g * u(2)*u(3)
+      endif
+   end if 
     
     
   end subroutine square3u

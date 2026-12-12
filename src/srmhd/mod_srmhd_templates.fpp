@@ -560,12 +560,18 @@ pure function get_cmax(u, x, flux_dim) result(wC)
   real(dp) :: cms_sqr
   real(dp) :: A, B, C, root
   real(dp) :: cmax, cmin
-
+  real(dp) :: h, theta
   real(dp) :: wC
 
   rhoh = u(iw_rho) /u(mu_) /u(lfac_)
   
-  c_s_sqr = srmhd_gamma*u(iw_e)/rhoh
+  if (.not. srmhd_eos) then
+    c_s_sqr = grmhd_gamma*u(iw_e)/rhoh
+  else 
+    h = 1/(u(mu_)*u(lfac_))
+    theta = u(iw_e)/u(iw_rho)
+    c_s_sqr = theta*(5*h - 8*theta)/3*h/(h - theta)
+  end if
 
   b_sqr = u(iw_mag(1))**2 + u(iw_mag(2))**2 + u(iw_mag(3))**2
 
@@ -700,12 +706,19 @@ subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
   real(dp) :: cms_sqr
   real(dp) :: A, B, C, root
   real(dp) :: cmaxL, cminL, cmaxR, cminR
+  real(dp) :: h, theta
   
 
   !left state 
   rhoh = uL(iw_rho) /uL(mu_) /uL(lfac_)
   
-  c_s_sqr = srmhd_gamma*uL(iw_e)/rhoh
+  if (.not. srmhd_eos) then
+    c_s_sqr = grmhd_gamma*uL(iw_e)/rhoh
+  else 
+    h = 1/(uL(mu_)*uL(lfac_))
+    theta = uL(iw_e)/uL(iw_rho)
+    c_s_sqr = theta*(5*h - 8*theta)/3*h/(h - theta)
+  end if
 
   b_sqr = uL(iw_mag(1))**2 + uL(iw_mag(2))**2 + uL(iw_mag(3))**2
 
@@ -734,7 +747,13 @@ subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
   !right state
   rhoh = uR(iw_rho) /uR(mu_) /uR(lfac_)
   
-  c_s_sqr = srmhd_gamma*uR(iw_e)/rhoh
+  if (.not. srmhd_eos) then
+    c_s_sqr = grmhd_gamma*uR(iw_e)/rhoh
+  else 
+    h = 1/(uR(mu_)*uR(lfac_))
+    theta = uR(iw_e)/uR(iw_rho)
+    c_s_sqr = theta*(5*h - 8*theta)/3*h/(h - theta)
+  end if
 
   b_sqr = uR(iw_mag(1))**2 + uR(iw_mag(2))**2 + uR(iw_mag(3))**2
 

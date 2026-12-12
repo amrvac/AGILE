@@ -548,10 +548,10 @@
     integer, intent(in)   :: flux_dim
     real(dp), intent(out) :: flux(nw_flux)
 
-    
-    real(dp) :: v_u(3), s_d, tr_v, v_d(3), s_u
-    real(dp) :: v_sqr, b_sqr, v_dot_b, b_u(3), b_d(3)
-    real(dp) :: alpha, beta, beta_u(3)
+    real(dp), dimension(3) :: v_u, v_d, tr_v, b_u, b_d
+    real(dp) ::  s_d, s_u
+    real(dp) :: v_sqr, b_sqr, v_dot_b
+    real(dp) :: alpha, beta(3)
     integer  :: i
     real(dp) :: rho, mu, lfac, tau, p, small_b_sqr
 
@@ -568,17 +568,14 @@
     call get_alpha(xC(1), xC(2), xC(3), alpha)
 
     do i=1, 3
-      call get_beta(i, xC(1), xC(2), xC(3), beta_u(i))
-    end do
-    beta = beta_u(flux_dim)
+      call get_beta(i, xC(1), xC(2), xC(3), beta(i))
 
-    do i=1, 3
       v_u(i) = u(iw_mom(i)) / u(lfac_)
 
       b_u(i) = u(iw_mag(i))
-    end do
 
-    tr_v = alpha*v_u(flux_dim) - beta
+      tr_v(i) = alpha*v_u(i) - beta(i)
+    end do
 
     call lower3_point(xC(1), xC(2), xC(3), v_u, v_d)
 
@@ -600,12 +597,12 @@
 
 
     ! density flux
-    flux(iw_rho) = rho * lfac * tr_v
+    flux(iw_rho) = rho * lfac * tr_v(flux_dim)
 
     tau = rho * lfac / mu - p + 0.5d0*(b_sqr*(1 + v_sqr) - v_dot_b**2) - rho * lfac
 
     ! energy flux
-    flux(iw_e) = tau * tr_v + alpha * (p + 0.5d0*(b_sqr/lfac**2 + v_dot_b**2))*v_u(flux_dim) - alpha * v_dot_b * b_u(flux_dim)
+    flux(iw_e) = tau * tr_v(flux_dim) + alpha * (p + 0.5d0*(b_sqr/lfac**2 + v_dot_b**2))*v_u(flux_dim) - alpha * v_dot_b * b_u(flux_dim)
 
     
     small_b_sqr = b_sqr/lfac**2 + v_dot_b**2
@@ -619,22 +616,22 @@
       ! (added below), with W^d_i = S_i v^d - B^d B_i/lfac^2 - (v.B) B^d v_i
       ! and S_i v^d - (v.B) B^d v_i = S^d v_i - (v.B) v^d B_i
       flux(iw_mom(i)) = alpha*(s_u*v_d(i) - b_u(flux_dim)*b_d(i)/lfac**2 &
-         - v_dot_b*v_u(flux_dim)*b_d(i)) - s_d*beta
+         - v_dot_b*v_u(flux_dim)*b_d(i)) - s_d*beta(flux_dim)
 
       ! magnetic flux V^d B^i - V^i B^d, with the transport velocity
       ! V^i = alpha v^i - beta^i (zero for i = flux_dim)
-      flux(iw_mag(i)) = (alpha*v_u(flux_dim) - beta)*b_u(i) &
-         - (alpha*v_u(i) - beta_u(i))*b_u(flux_dim)
+      flux(iw_mag(i)) = (alpha*v_u(flux_dim) - beta(flux_dim))*b_u(i) &
+         - (alpha*v_u(i) - beta(i))*b_u(flux_dim) - b_u(flux_dim)*beta(i)
 
     end do
 
     flux(iw_mom(flux_dim)) = flux(iw_mom(flux_dim)) + alpha*(p + 0.5_dp*(small_b_sqr))
 
-    flux(psi_)=cmax_global**2*(alpha*b_u(flux_dim) - beta*u(psi_))
+    flux(psi_) = alpha*b_u(flux_dim) - beta(flux_dim)*u(psi_)
 
     #:if defined('N_TRACER')
     #:for i in range(1, N_TRACER_+1)
-      flux(tracer(${i}$)) = u(tracer(${i}$)) * tr_v
+      flux(tracer(${i}$)) = u(tracer(${i}$)) * tr_v(flux_dim)
     #:endfor
     #:endif
 
@@ -658,6 +655,7 @@ subroutine get_cminmax(u, x, flux_dim, cmin, cmax)
   real(dp), intent(out) :: cmin, cmax
 
   real(dp) :: rhoh, b_sqr, c_s_sqr, small_b_sqr, v_dot_b, v_a_sqr, v_sqr
+  real(dp) :: theta, h
   real(dp) :: cms_sqr
   real(dp) :: A, B, root, c_light
   real(dp) :: v_u(3), v_d(3), b_u(3)
@@ -666,7 +664,13 @@ subroutine get_cminmax(u, x, flux_dim, cmin, cmax)
 
   rhoh = u(iw_rho) /u(mu_) /u(lfac_)
 
-  c_s_sqr = grmhd_gamma*u(iw_e)/rhoh
+  if (.not. grmhd_eos) then
+    c_s_sqr = grmhd_gamma*u(iw_e)/rhoh
+  else 
+    h = 1/(u(mu_)*u(lfac_))
+    theta = u(iw_e)/u(iw_rho)
+    c_s_sqr = theta*(5*h - 8*theta)/3*h/(h - theta)
+  end if
 
   do i=1, 3
     b_u(i)=u(iw_mag(i))
@@ -775,6 +779,70 @@ subroutine addsource_local(qdt, dtfactor, qtC, wCT, wCTprim, qt, wnew, x, dr, &
   end if
 
 end subroutine addsource_local
+#:enddef
+
+#:def addsource_compact()
+subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, qt, wnew, x, dx, &
+     qsourcesplit)
+  use mod_metric
+  ${GPU_ROUTINE_SEQ()}$
+
+  real(dp), intent(in)     :: qdt, dtfactor, qtC, qt
+  real(dp), intent(in)     :: wCTprim1(nw_phys,3),wCTprim2(nw_phys,3),wCTprim3(nw_phys,3)
+  real(dp), intent(in)     :: x(1:ndim), dx(1:ndim)
+  real(dp), intent(inout)  :: wnew(nw_phys)
+  logical, intent(in)      :: qsourcesplit
+  ! .. local ..
+  real(dp)                 :: laplb_cd2
+  real(dp)                 :: Jdir1,Jdir2,Jdir3
+  integer                  :: idir, j
+  real(dp)                 :: gamma_inv(3,3)
+  real(dp)                 :: dpsi(3)
+  real(dp)                 :: alpha
+  real(dp)                 :: source
+
+  if (.not. qsourcesplit) then 
+     !---------------------------------
+     ! unsplit sources
+     !---------------------------------
+
+    
+    ! GLM contribution to B source by finite differencing
+
+    dpsi(1) = (wCTprim1(psi_,3)-wCTprim1(psi_,1))/dx(1)/2.0d0
+
+    dpsi(2) = (wCTprim2(psi_,3)-wCTprim2(psi_,1))/dx(2)/2.0d0
+
+    dpsi(3) = (wCTprim3(psi_,3)-wCTprim3(psi_,1))/dx(3)/2.0d0
+
+    call get_gammainv_matrix(xloc(1), xloc(2), xloc(3), gamma_inv)
+
+    call get_alpha(xloc(1), xloc(2), xloc(3), alpha)
+    
+    do idir=1,3
+      source= 0.0d0
+      do j=1,3
+        source = source + gamma_inv(j,idir)*dpsi(j)
+      end do
+
+      wnew(iw_mag(idir)) = wnew(iw_mag(idir)) - qdt* alpha * source
+    end do
+    
+
+  
+
+
+
+  else
+     !---------------------------------
+     ! split sources
+     !---------------------------------
+
+     ! Not yet implemented
+
+  end if
+
+end subroutine addsource_compact
 #:enddef
 
 
