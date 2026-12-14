@@ -100,9 +100,7 @@
     double precision, optional, intent(out)          :: dalphadj
     ! .. local ..
     !-----------------------------------------------------------------------------
-    if(present(dalphadj) .and. .not. present(jdir) .or. present&
-       (dalphadj_iszero) .and. .not. present(jdir)) call mpistop("get_alpha: &
-       derivatives requested without direction or output-slot given.")
+    
 
 
     alpha = coord_alpha
@@ -130,9 +128,7 @@
     double precision, optional, intent(out)  :: dbetaidj
     ! .. local ..
     !-----------------------------------------------------------------------------
-    if(present(dbetaidj) .and. .not. present(jdir) .or. present&
-       (dbetaidj_iszero) .and. .not. present(jdir)) call mpistop("get_beta: &
-       derivatives requested &without direction or output-slot given.")
+    
 
     select case (idir)
     case (1)

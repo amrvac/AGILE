@@ -269,7 +269,7 @@ default = false
 [meshlist.geometry]
 type = "option"
 name = "GEOM"
-options = ["Cartesian", "spherical", "cylindrical", "logSpherical", "logCylindrical"]
+options = ["Cartesian", "spherical", "cylindrical", "logSpherical", "logCylindrical","custom"]
 flags = ["fypp", "hash"]
 default = "Cartesian"
 emit.logSpherical = "spherical"

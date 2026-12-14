@@ -37,6 +37,7 @@
  /
 
  &meshlist
+   geometry    = "custom"
    max_blocks         = 1024
    refine_max_level   = 4
    block_nx1          = 10

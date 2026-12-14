@@ -784,12 +784,12 @@ end subroutine addsource_local
 #:def addsource_compact()
 subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, qt, wnew, x, dx, &
      qsourcesplit)
-  use mod_metric
+  use mod_metric, only: get_alpha, get_gammainv_matrix
   ${GPU_ROUTINE_SEQ()}$
 
   real(dp), intent(in)     :: qdt, dtfactor, qtC, qt
   real(dp), intent(in)     :: wCTprim1(nw_phys,3),wCTprim2(nw_phys,3),wCTprim3(nw_phys,3)
-  real(dp), intent(in)     :: x(1:ndim), dx(1:ndim)
+  real(dp), intent(in)     :: x(3), dx(3)
   real(dp), intent(inout)  :: wnew(nw_phys)
   logical, intent(in)      :: qsourcesplit
   ! .. local ..
@@ -1078,6 +1078,29 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
 
 end subroutine addsource_geometry
 #:enddef
+#:elif GEOM=='custom'
+#:def addsource_geometry()
+subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
+  ${GPU_ROUTINE_SEQ()}$
+
+  real(dp), intent(in)     :: qdt
+  !> primitive variables (rho, spatial four-velocity, pressure, B, psi, mu,
+  !> lfac) at the current stage
+  real(dp), intent(in)     :: wprim(nw_phys)
+  !> cell-centre coordinates (r, z, phi); unused - every geometric factor
+  !> comes from dAdV, see the note above
+  real(dp), intent(in)     :: x(1:ndim)
+  !> (upper minus lower face area) / cell volume, per direction
+  real(dp), intent(in)     :: dAdV(1:ndim)
+  real(dp), intent(inout)  :: wnew(nw_phys)
+  ! .. local ..
+
+
+
+end subroutine addsource_geometry
+#:enddef
+
+
 #:endif
 
 #:def write_info()

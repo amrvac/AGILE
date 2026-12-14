@@ -38,6 +38,7 @@
 !=============================================================================
 module mod_metric
   use mod_comm_lib, only: mpistop
+  use mod_global_parameters
   implicit none
 
   integer                      :: nnonzero_metric !number of non-zero elements in four-metric
@@ -141,6 +142,40 @@ contains
 
   end subroutine get_gammainv_matrix
   !=============================================================================
+  subroutine get_sqrtgamma_numerical(x,sqrtgamma)
+         ${GPU_ROUTINE_SEQ()}$
+         double precision, intent(in)            :: x(3)
+         double precision,  intent(out) :: sqrtgamma
+         double precision                       :: g(3,3)
+         double precision              :: c11,c12,c13
+
+         call get_gamma_matrix(x(1),x(2),x(3), g)
+
+
+         c11 = g(2,2)*g(3,3) - g(2,3)*g(2,3)
+         c12 = g(1,3)*g(2,3) - g(1,2)*g(3,3)
+         c13 = g(1,2)*g(2,3) - g(1,3)*g(2,2)
+
+         sqrtgamma =  g(1,1)*c11 + g(1,2)*c12 + g(1,3)*c13
+
+         sqrtgamma = sqrt(sqrtgamma)
+
+         end subroutine get_sqrtgamma_numerical
+
+
+   subroutine get_sqrtgamma(x, sqrtgamma)
+      ${GPU_ROUTINE_SEQ()}$
+      double precision, intent(in)  :: x(3)
+      double precision, intent(out) :: sqrtgamma
+
+      if (sqrtgamma_is_analytic) then
+         call get_sqrtgamma_analytic(x(1),x(2),x(3),sqrtgamma)
+      else
+         call get_sqrtgamma_numerical(x,sqrtgamma)
+      end if
+
+   end subroutine get_sqrtgamma
+
   subroutine get_gammainv_component_numerical(iin,jin,x1,x2,x3,ginv,iszero,&
      dginvdk_iszero,dginvdk,kdir)
     ${GPU_ROUTINE_SEQ()}$
@@ -285,13 +320,7 @@ contains
    !     'Space is non-diagonal'
    !  if (mype==0) write(*,*) 'Sqrt(gamma) is analytic:', &
    !     sqrtgamma_is_analytic
-   !  ! The metric will only be filled as a ^NC x ^NC matrix
-   !  ! For the induced metrics (surfaces), it is assumed that the missing entries
-   !  ! are diagonal 1.  If this is not what you have in mind, you should run with
-   !  ! 3 components.  
-   !  if (mype==0.and.3.ne.3) write(*,*) &
-   !     'Assuming left-out components are identity'
-
+   
    !  ! print the shape of the metric to screen:
    !  if (mype==0) then
    !     print*,'-----------------------------------------'
@@ -358,7 +387,7 @@ contains
     double precision, intent(in)                    :: x1,x2,x3
     ! .. local ..
     double precision, dimension(1:3,1:3)            :: gammainv
-    integer                                         :: i, j
+    integer                                 :: i, j
     !-----------------------------------------------------------------------------
 
     call get_gammainv_matrix(x1,x2,x3,gammainv)
@@ -474,6 +503,171 @@ contains
     
     
   end subroutine square3u
+
+
+  subroutine int_line(idims,x,dx, integral)
+    ! integrates the function func over the cell-surface using 
+    ! Simpsons rule. The cell extends over (x-dx/2, x+dx/2)
+    
+    integer, intent(in)                      :: idims
+    double precision, dimension(3), intent(in)       :: x, dx
+    double precision, intent(out)                    :: integral
+    !double precision                                 :: func
+
+    ! .. local ..
+    integer                :: is1
+    logical, save          :: initialize=.true.
+    double precision               :: tmp 
+    double precision               :: xloc(3)
+    double precision               :: s1(-1:1)
+    !-----------------------------------------------------------------------------
+
+    if (initialize) then 
+       ! fill matrices for Simpsons rule:
+       
+        s1= (/1.0d0,4.0d0,1.0d0/)
+       
+       initialize = .false.
+    end if
+
+
+
+   integral = 0.0d0
+   xloc = x
+  
+   do is1 = -1,1
+      xloc(idims) = x(idims)+dx(idims)/2.0d0*dble(is1)
+      call get_sqrtgamma(xloc,tmp)
+      integral = integral + tmp*s1(is1)
+   end do
+
+   integral = integral * dx(idims)/6.0d0
+
+  end subroutine int_line
+
+  subroutine int_surface(idims,x,dx,  integral)
+    ! integrates the function func over the cell-surface using 
+    ! Simpsons rule. The cell extends over (x-dx/2, x+dx/2)
+    
+    integer, intent(in)                      :: idims
+    double precision, dimension(3), intent(in)       :: x, dx
+    double precision, intent(out)                    :: integral
+    !double precision                                 :: func
+
+    ! .. local ..
+    integer                :: is1,is2,is3, ix1,ix2,ix3
+    logical, save          :: initialize=.true.
+    double precision       :: tmp
+    double precision       :: xloc(3)
+    double precision, save :: s(-1:1,-1:1)
+    double precision :: stmp(-1:1)
+    integer                :: i(3)
+    !-----------------------------------------------------------------------------
+
+    if (initialize) then 
+       ! fill matrices for Simpsons rule:
+       
+        stmp = (/1.0d0,4.0d0,1.0d0/)
+       do is2=-1,1
+          do is1=-1,1
+             s(is1,is2)=stmp(is1)*stmp(is2)
+          end do
+       end do
+       
+       initialize = .false.
+    end if
+
+    select case (idims)
+      case(1) 
+         i = [1,2,3] 
+      case (2)
+         i = [2,1,3]
+      case (3)
+         i = [3,1,2]
+    end select
+
+   integral = 0.0d0
+   xloc(i(1)) = x(i(1))
+   do is2 = -1,1
+      xloc(i(2)) = x(i(2))+dx(i(2))/2.0d0*dble(is2)
+      do is3 = -1,1
+         xloc(i(3)) = x(i(3))+dx(i(3))/2.0d0*dble(is3)
+         call get_sqrtgamma(xloc,tmp)
+         integral = integral + tmp*s(is2,is3)
+      end do
+   end do
+   integral = integral * dx(i(2))*dx(i(3))/36.0d0
+
+  end subroutine int_surface
+
+   subroutine int_volume(x,dx,integral)
+    ! integrates the function func over the cell-volume using
+    ! Simpsons rule.  The cell extends over (x-dx/2, x+dx/2)
+
+    double precision, dimension(3), intent(in)              :: x, dx
+    double precision,  intent(out)                          :: integral
+    !double precision                                        :: func
+    ! .. local ..
+    integer                                         :: is1,is2,is3
+    double precision                                        :: tmp
+    double precision,save                                   :: s1D(-1:1)  
+     double precision,save                                  ::  s2D(-1:1,-1:1), s(-1:1,-1:1,-1:1)
+    logical, save                                   :: initialize=.true.
+    double precision                                        :: xloc(3)
+    !-----------------------------------------------------------------------------
+    if (initialize) then
+       ! fill matrices for Simpsons rule:
+       s1D = (/1.0d0,4.0d0,1.0d0/)
+       
+       
+       do is2=-1,1
+          do is1=-1,1
+             
+             s2D(is1,is2)=s1D(is1)*s1D(is2)
+             
+          end do
+       end do
+      
+       do is3=-1,1
+         do is2=-1,1
+            do is1=-1,1
+                     s(is1,is2,is3)=s2D(is1,is2)*s1D(is3)
+            end do
+         end do
+       end do
+      
+       initialize = .false.
+    end if
+
+    !--------------------------------
+    ! Now integrate the function over the volume
+    ! Thus obtain an approximation for
+    ! I=\int\int\int sqrt(gamma)*func dx dy dz
+    !--------------------------------
+
+
+
+    integral = 0.0d0
+
+   do is3=-1,1
+    xloc(3)=x(3) + dx(3)*dble(is3)/2.0d0
+      do is2=-1,1
+        xloc(2)=x(2) + dx(2)*dble(is2)/2.0d0
+         do is1=-1,1
+            xloc(1)=x(1) + dx(1)*dble(is1)/2.0d0
+            call get_sqrtgamma(xloc, tmp)
+            integral = integral + tmp*s(is1,is2,is3)
+         end do 
+      end do 
+   end do 
+
+    integral = integral *  dx(1)*dx(2)*dx(3)/6.0d0**3 
+
+
+    
+  end subroutine int_volume
+
+
 
 
 end module mod_metric

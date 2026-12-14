@@ -416,11 +416,13 @@ contains
   !> code called xext.
   subroutine fill_geometry_device(igrid)
     use mod_global_parameters
+    use mod_metric
 
     integer, intent(in) :: igrid
 
     integer          :: ix1,ix2,ix3
     integer          :: ixCoGmax1,ixCoGmax2,ixCoGmax3
+    integer          :: j
     ! last cell in each direction whose centre is measured from the lower corner
     integer          :: iup1,iup2,iup3
     ! cell spacing of the block and of its coarse representative
@@ -438,6 +440,7 @@ contains
     ! volume barycentre
     double precision :: uu, tbar
 #:endif
+
 
     d1=rnode(rpdx1_,igrid); d2=rnode(rpdx2_,igrid); d3=rnode(rpdx3_,igrid)
     c1=2.0d0*d1; c2=2.0d0*d2; c3=2.0d0*d3
@@ -507,7 +510,7 @@ contains
              ! stepped back, so the extra plane repeats the same expression
              if (ix2==ixGlo2) bgeo%surfaceC(ix1,ixGlo2-1,ix3,2,igrid) = rc*ds1*d3
              if (ix3==ixGlo3) bgeo%surfaceC(ix1,ix2,ixGlo3-1,3,igrid) = ds1*d2
-  #:else
+  #:elif GEOM == 'spherical'
              @:POLAR_BARYCENTRE(p2, d2)
              bgeo%x(ix1,ix2,ix3,1,igrid) = rbar
              bgeo%x(ix1,ix2,ix3,2,igrid) = tbar
@@ -525,6 +528,20 @@ contains
              if (ix2==ixGlo2) bgeo%surfaceC(ix1,ixGlo2-1,ix3,2,igrid) = &
                   rc*ds1*dsin(p2-half*d2)*d3
              if (ix3==ixGlo3) bgeo%surfaceC(ix1,ix2,ixGlo3-1,3,igrid) = rc*ds1*d2
+   #:else 
+            bgeo%x(ix1,ix2,ix3,1,igrid) = p1
+            bgeo%x(ix1,ix2,ix3,2,igrid) = p2
+            bgeo%x(ix1,ix2,ix3,3,igrid) = p3
+
+            bgeo%dx(ix1,ix2,ix3,1,igrid) = d1
+            bgeo%dx(ix1,ix2,ix3,2,igrid) = d2
+            bgeo%dx(ix1,ix2,ix3,3,igrid) = d3
+
+            do j=1,3
+               call int_surface(j,  bgeo%x(ix1,ix2,ix3,:,igrid),&
+                  bgeo%dx(ix1,ix2,ix3,:,igrid),  bgeo%surfaceC(ix1,ix2,ix3,j,igrid))
+            end do
+         
   #:endif
 #:endif
           end do
@@ -551,11 +568,14 @@ contains
     do ix3=ixGextmin3,ixGextmax3
        do ix2=ixGextmin2,ixGextmax2
           do ix1=ixGextmin1,ixGextmax1
+#:if GEOM != 'custom'            
              e1 = xmin1 + (dble(ix1-nghostcells)-half)*d1
              e2 = xmin2 + (dble(ix2-nghostcells)-half)*d2
              @:RADIAL_CELL(e1, d1)
-
              bgeo%dx(ix1,ix2,ix3,1,igrid) = ds1
+#:else
+             bgeo%dx(ix1,ix2,ix3,1,igrid) = d1
+#:endif
              bgeo%dx(ix1,ix2,ix3,2,igrid) = d2
              bgeo%dx(ix1,ix2,ix3,3,igrid) = d3
 
@@ -564,12 +584,21 @@ contains
              bgeo%ds(ix1,ix2,ix3,1,igrid)  = ds1
              bgeo%ds(ix1,ix2,ix3,2,igrid)  = d2
              bgeo%ds(ix1,ix2,ix3,3,igrid)  = rc*d3
-#:else
+#:elif GEOM == 'spherical'
              bgeo%dvolume(ix1,ix2,ix3,igrid) = (rc*rc+ds1*ds1/12.0d0)*ds1 &
                   *two*dabs(dsin(e2))*dsin(half*d2)*d3
              bgeo%ds(ix1,ix2,ix3,1,igrid)  = ds1
              bgeo%ds(ix1,ix2,ix3,2,igrid)  = rc*d2
              bgeo%ds(ix1,ix2,ix3,3,igrid)  = rc*dsin(e2)*d3
+#:else   
+             call int_volume(bgeo%x(ix1,ix2,ix3,:,igrid), bgeo%dx(ix1,ix2,ix3,:,igrid), &
+                           bgeo%dvolume(ix1,ix2,ix3,igrid))
+             do j=1,3
+               call int_line(j, bgeo%x(ix1,ix2,ix3,:,igrid), bgeo%dx(ix1,ix2,ix3,:,igrid), &
+                           bgeo%ds(ix1,ix2,ix3,j,igrid))
+             end do
+
+
 #:endif
           end do
        end do
@@ -617,7 +646,7 @@ contains
              if (ix1==1) bgeoc%surfaceC(0,ix2,ix3,1,igrid) = dabs(fL)*c2*c3
              if (ix2==1) bgeoc%surfaceC(ix1,0,ix3,2,igrid) = rc*ds1*c3
              if (ix3==1) bgeoc%surfaceC(ix1,ix2,0,3,igrid) = ds1*c2
-  #:else
+  #:elif GEOM== 'spherical'
              @:POLAR_BARYCENTRE(p2, c2)
              bgeoc%x(ix1,ix2,ix3,1,igrid) = rbar
              bgeoc%x(ix1,ix2,ix3,2,igrid) = tbar
@@ -634,6 +663,24 @@ contains
              if (ix2==1) bgeoc%surfaceC(ix1,0,ix3,2,igrid) = &
                   rc*ds1*dsin(p2-half*c2)*c3
              if (ix3==1) bgeoc%surfaceC(ix1,ix2,0,3,igrid) = rc*ds1*c2
+
+   #:else
+            bgeoc%x(ix1,ix2,ix3,1,igrid) = p1
+            bgeoc%x(ix1,ix2,ix3,2,igrid) = p2
+            bgeoc%x(ix1,ix2,ix3,3,igrid) = p3
+
+            bgeoc%dx(ix1,ix2,ix3,1,igrid) = c1
+
+            bgeoc%ds(ix1,ix2,ix3,1,igrid)  = c1
+
+            call int_volume(bgeoc%x(ix1,ix2,ix3,:,igrid), bgeoc%dx(ix1,ix2,ix3,:,igrid), &
+                     bgeoc%dvolume(ix1,ix2,ix3,igrid))
+
+            do j=1,3
+               call int_surface(j,  bgeoc%x(ix1,ix2,ix3,:,igrid),&
+                  bgeoc%dx(ix1,ix2,ix3,:,igrid),  bgeoc%surfaceC(ix1,ix2,ix3,j,igrid))
+            end do
+
   #:endif
 #:endif
           end do

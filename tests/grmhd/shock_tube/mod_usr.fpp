@@ -1,13 +1,14 @@
 module mod_usr
   use mod_agile
   use mod_physics
+  use mod_metric
 
   implicit none
 
 contains
 
   subroutine usr_init()
-   use mod_metric
+   
 
     usr_init_one_grid => initonegrid_usr
 
@@ -19,6 +20,7 @@ contains
   ! sets up komissarov shock tube 1 from Giacomazzo and Rezzolla 2006
   subroutine initonegrid_usr(ixGmin1,ixGmin2,ixGmin3,ixGmax1,ixGmax2,ixGmax3,&
        ixmin1,ixmin2,ixmin3,ixmax1,ixmax2,ixmax3,w,x)
+
     integer, intent(in)             :: ixGmin1,ixGmin2,ixGmin3,ixGmax1,ixGmax2,&
        ixGmax3, ixmin1,ixmin2,ixmin3,ixmax1,ixmax2,ixmax3
     double precision, intent(in)    :: x(ixGmin1:ixGmax1,ixGmin2:ixGmax2,&
@@ -28,7 +30,7 @@ contains
 
     double precision, dimension(ixGmin1:ixGmax1,ixGmin2:ixGmax2,&
          ixGmin3:ixGmax3)    :: lfac
-
+   
     where ( x(ixGmin1:ixGmax1,ixGmin2:ixGmax2,&
          ixGmin3:ixGmax3,1 ) .lt. 0.5d0)    
        w(ixGmin1:ixGmax1,ixGmin2:ixGmax2,ixGmin3:ixGmax3,rho_)   = 1.0d0
@@ -36,7 +38,7 @@ contains
        w(ixGmin1:ixGmax1,ixGmin2:ixGmax2,ixGmin3:ixGmax3,mom(2)) = 0.0d0
        w(ixGmin1:ixGmax1,ixGmin2:ixGmax2,ixGmin3:ixGmax3,mom(3)) = 0.0d0
        w(ixGmin1:ixGmax1,ixGmin2:ixGmax2,ixGmin3:ixGmax3,p_)     = 1000.0d0
-       w(ixGmin1:ixGmax1,ixGmin2:ixGmax2,ixGmin3:ixGmax3,mag(1)) = 1.0d0
+       w(ixGmin1:ixGmax1,ixGmin2:ixGmax2,ixGmin3:ixGmax3,mag(1)) = 0.0d0
        w(ixGmin1:ixGmax1,ixGmin2:ixGmax2,ixGmin3:ixGmax3,mag(2)) = 0.0d0
        w(ixGmin1:ixGmax1,ixGmin2:ixGmax2,ixGmin3:ixGmax3,mag(3)) = 0.0d0
     elsewhere
@@ -45,12 +47,13 @@ contains
        w(ixGmin1:ixGmax1,ixGmin2:ixGmax2,ixGmin3:ixGmax3,mom(2)) = 0.0d0
        w(ixGmin1:ixGmax1,ixGmin2:ixGmax2,ixGmin3:ixGmax3,mom(3)) = 0.0d0
        w(ixGmin1:ixGmax1,ixGmin2:ixGmax2,ixGmin3:ixGmax3,p_)     = 1.0d0
-       w(ixGmin1:ixGmax1,ixGmin2:ixGmax2,ixGmin3:ixGmax3,mag(1)) = 1.0d0
+       w(ixGmin1:ixGmax1,ixGmin2:ixGmax2,ixGmin3:ixGmax3,mag(1)) = 0.0d0
        w(ixGmin1:ixGmax1,ixGmin2:ixGmax2,ixGmin3:ixGmax3,mag(2)) = 0.0d0
        w(ixGmin1:ixGmax1,ixGmin2:ixGmax2,ixGmin3:ixGmax3,mag(3)) = 0.0d0
     end where
 
     ! Get Lorentz factor
+    ! wrong for grmhd but ok as long as v=0
     lfac = 1.0d0 / sqrt( 1.0d0 - ( w(:,:,:,mom(1))**2 + w(:,:,:,mom(2))**2 + w(:,:,:,mom(3))**2 ) )
 
     ! four-velocity
