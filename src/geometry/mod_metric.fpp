@@ -74,9 +74,9 @@ contains
 
   !=============================================================================
   !> Spatial metric gamma_ij at a point as a full symmetric 3x3 matrix.
-  subroutine get_gamma_matrix(x1,x2,x3,g)
+  subroutine get_gamma_matrix(x,g)
     ${GPU_ROUTINE_SEQ()}$
-    double precision, intent(in)  :: x1,x2,x3
+    double precision, intent(in)  :: x(3)
     double precision, intent(out) :: g(3,3)
     ! .. local ..
     integer                       :: i,j
@@ -84,7 +84,7 @@ contains
 
     do j=1,3
        do i=1,j
-          call get_g_component(i,j,x1,x2,x3,g(i,j))
+          call get_g_component(i,j,x,g(i,j))
           g(j,i) = g(i,j)
        end do
     end do
@@ -127,16 +127,16 @@ contains
   !=============================================================================
   !> Full inverse spatial metric gamma^ij and, optionally, sqrt(gamma) at a
   !> point.
-  subroutine get_gammainv_matrix(x1,x2,x3,ginv,sqrtgamma)
+  subroutine get_gammainv_matrix(x,ginv,sqrtgamma)
     ${GPU_ROUTINE_SEQ()}$
-    double precision, intent(in)            :: x1,x2,x3
+    double precision, intent(in)            :: x(3)
     double precision, intent(out)           :: ginv(3,3)
     double precision, optional, intent(out) :: sqrtgamma
     ! .. local ..
     double precision                        :: g(3,3), det
     !-----------------------------------------------------------------------------
 
-    call get_gamma_matrix(x1,x2,x3,g)
+    call get_gamma_matrix(x,g)
     call invert_sym3(g,ginv,det)
     if (present(sqrtgamma)) sqrtgamma = sqrt(det)
 
@@ -149,7 +149,7 @@ contains
          double precision                       :: g(3,3)
          double precision              :: c11,c12,c13
 
-         call get_gamma_matrix(x(1),x(2),x(3), g)
+         call get_gamma_matrix(x, g)
 
 
          c11 = g(2,2)*g(3,3) - g(2,3)*g(2,3)
@@ -169,14 +169,14 @@ contains
       double precision, intent(out) :: sqrtgamma
 
       if (sqrtgamma_is_analytic) then
-         call get_sqrtgamma_analytic(x(1),x(2),x(3),sqrtgamma)
+         call get_sqrtgamma_analytic(x,sqrtgamma)
       else
          call get_sqrtgamma_numerical(x,sqrtgamma)
       end if
 
    end subroutine get_sqrtgamma
 
-  subroutine get_gammainv_component_numerical(iin,jin,x1,x2,x3,ginv,iszero,&
+  subroutine get_gammainv_component_numerical(iin,jin,x,ginv,iszero,&
      dginvdk_iszero,dginvdk,kdir)
     ${GPU_ROUTINE_SEQ()}$
     ! One component gamma^{iin,jin} of the inverse spatial metric and, on
@@ -185,7 +185,7 @@ contains
 
     integer, intent(in)                      :: iin,jin
     integer, optional, intent(in)            :: kdir
-    double precision, intent(in)             :: x1,x2,x3
+    double precision, intent(in)             :: x(3)
     double precision, intent(out)            :: ginv
     logical, optional, intent(out)           :: iszero, dginvdk_iszero
     double precision, optional, intent(out)  :: dginvdk
@@ -194,7 +194,7 @@ contains
     integer                                  :: l, m
     !-----------------------------------------------------------------------------
 
-    call get_gammainv_matrix(x1,x2,x3,gi)
+    call get_gammainv_matrix(x,gi)
     ginv = gi(iin,jin)
 
     if (present(iszero)) iszero = .false. !At least we cant tell with certainty
@@ -219,20 +219,22 @@ contains
     ! .. local ..
     integer                            :: i,j,k,inonzero
     double precision                   :: dummy
+    double precision                   :: x(3)
     !-----------------------------------------------------------------------------
-    
+   
+    x=[0.0d0, 0.0d0, 0.0d0]
 
     ! Initialize the auxiliary subroutines (better strategy):
     call init_coord()
 
     ! Check if we want to use analytic expression for determinant:
-    call get_sqrtgamma_analytic(0.0d0, 0.0d0, 0.0d0,dummy,&
+    call get_sqrtgamma_analytic(x,dummy,&
        is_analytic=sqrtgamma_is_analytic)
     
     ! Check which components from the spatial part are identical zero:
     do j=1,3
        do i=1,3
-          call get_g_component(i,j,0.0d0, 0.0d0, 0.0d0,dummy,iszero&
+          call get_g_component(i,j,x,dummy,iszero&
              =g_is_zero(i,j))
        end do
     end do
@@ -243,7 +245,7 @@ contains
     ! Contravariant shifts:
     inonzero = 0
     do i=1,3
-       call get_beta(i,0.0d0, 0.0d0, 0.0d0,dummy,beta_is_zero(i))
+       call get_beta(i,x,dummy,beta_is_zero(i))
        if (.not.beta_is_zero(i)) inonzero = inonzero+1
     end do
     nnonzero_beta = inonzero
@@ -277,7 +279,7 @@ contains
     ! Derivatives of lapse:
     inonzero = 0
     do j=1,3
-       call get_alpha(0.0d0, 0.0d0, 0.0d0,dummy,dalphadj_iszero&
+       call get_alpha(x,dummy,dalphadj_iszero&
           =dalphadj_is_zero(j),jdir=j)
        if (.not. dalphadj_is_zero(j)) inonzero = inonzero + 1
     end do
@@ -287,7 +289,7 @@ contains
     inonzero = 0
     do j=1,3
        do i=1,3
-          call get_beta(i,0.0d0, 0.0d0, 0.0d0,dummy,dbetaidj_iszero&
+          call get_beta(i,x,dummy,dbetaidj_iszero&
              =dbetaidj_is_zero(i,j),jdir=j)
           if (.not. dbetaidj_is_zero(i,j)) inonzero = inonzero + 1
        end do
@@ -299,7 +301,7 @@ contains
     do k=1,3
        do j=1,3
           do i=1,3
-             call get_g_component(i,j,0.0d0, 0.0d0, 0.0d0,dummy,&
+             call get_g_component(i,j,x,dummy,&
                 dgdk_iszero=dgdk_is_zero(i,j,k),kdir=k)
              if (.not. dgdk_is_zero(i,j,k)) inonzero = inonzero + 1
           end do
@@ -376,21 +378,21 @@ contains
   end subroutine init_metric
   !=============================================================================
   
-  subroutine raise3_point(x1,x2,x3,d,u)
+  subroutine raise3_point(x,d,u)
    ${GPU_ROUTINE_SEQ()}$
     ! Takes a covariant three-vector at coordinate x^D with ndir components d (stands for down)
     ! and returns the contravariant one u with ndir components (u stands for up)
     ! This is for pointwise-values!
 
-    double precision, dimension(1:3), intent(in)    :: d
+    double precision, dimension(1:3), intent(in)    :: d, x
     double precision, dimension(1:3), intent(out)   :: u
-    double precision, intent(in)                    :: x1,x2,x3
+
     ! .. local ..
     double precision, dimension(1:3,1:3)            :: gammainv
     integer                                 :: i, j
     !-----------------------------------------------------------------------------
 
-    call get_gammainv_matrix(x1,x2,x3,gammainv)
+    call get_gammainv_matrix(x,gammainv)
 
     ! raise:
 
@@ -414,15 +416,15 @@ contains
   end subroutine raise3_point
 
 
- pure  subroutine lower3_point(x1,x2,x3,u,d)
+ pure  subroutine lower3_point(x,u,d)
          ${GPU_ROUTINE_SEQ()}$
         ! Takes a contravariant three-vector at coordinate x^D with ndir components u (stands for up)
         ! and returns the covariant one d with ndir components (d stands for down)
         ! This is for pointwise-values!
 
-        double precision, dimension(1:3), intent(in)    :: u
+        double precision, dimension(1:3), intent(in)    :: u, x
         double precision, dimension(1:3), intent(out)   :: d
-        double precision, intent(in)                    :: x1,x2,x3
+
         ! .. local ..
         double precision                                :: g
         integer                                         :: i, j
@@ -434,24 +436,24 @@ contains
         !diagonal component
         
         do i=1,3
-            call get_g_component(i,i,x1,x2,x3,g)
+            call get_g_component(i,i,x,g)
             d(i) = g * u(i)
         end do
 
         if (.not. space_is_diagonal) then
             if (.not. g_is_zero(1,2)) then
-                call get_g_component(1,2, x1,x2,x3, g)
+                call get_g_component(1,2, x, g)
                 d(1) = d(1) + g*u(2)
                 d(2) = d(2) + g*u(1)
             endif
             if (.not. g_is_zero(1,3)) then
-                call get_g_component(1,3, x1,x2,x3, g)
+                call get_g_component(1,3, x, g)
                 d(1) = d(1) + g*u(3)
                 d(3) = d(3) + g*u(1)
 
             endif
             if (.not. g_is_zero(2,3)) then
-                call get_g_component(2,3, x1,x2,x3, g)
+                call get_g_component(2,3, x, g)
                 d(2) = d(2) + g*u(3)
                 d(3) = d(3) + g*u(2)
             endif
@@ -461,13 +463,13 @@ contains
 
 
 
- pure subroutine square3u(x1,x2,x3,u,u2)
+ pure subroutine square3u(x,u,u2)
     ${GPU_ROUTINE_SEQ()}$
     ! Optimised square b^2=b^i b_i for contravariant input
     ! three-vectors u
 
 
-    double precision, intent(in)             :: x1,x2,x3
+    double precision, intent(in)             :: x(3)
     double precision, intent(in)             :: u(3)
     double precision, intent(out)            :: u2
     ! .. local ..
@@ -479,24 +481,24 @@ contains
     
     ! Diagonal terms:
     do i = 1, 3
-      call get_g_component(i,i,x1,x2,x3, g)
+      call get_g_component(i,i,x, g)
       u2 = u2 + u(i)**2 * g
     end do
     
     if (.not. space_is_diagonal) then
       ! Offdiagonal entries:
       if (.not. g_is_zero(1,2)) then
-            call get_g_component(1,2, x1,x2,x3, g)
+            call get_g_component(1,2, x, g)
             u2 = u2 + 2.0d0 * g * u(1)*u(2)
       endif
       
       if (.not. g_is_zero(1,3)) then
-            call get_g_component(1,3, x1,x2,x3, g)
+            call get_g_component(1,3, x, g)
             u2 = u2 + 2.0d0 * g * u(1)*u(3)
       endif
       
       if (.not. g_is_zero(2,3)) then
-            call get_g_component(2,3, x1,x2,x3, g)
+            call get_g_component(2,3, x, g)
             u2 = u2 + 2.0d0 * g * u(2)*u(3)
       endif
    end if 
@@ -506,7 +508,7 @@ contains
 
 
   subroutine int_line(idims,x,dx, integral)
-    ! integrates the function func over the cell-surface using 
+    ! integrates along idims axis to find cell size using 
     ! Simpsons rule. The cell extends over (x-dx/2, x+dx/2)
     
     integer, intent(in)                      :: idims
@@ -537,7 +539,8 @@ contains
   
    do is1 = -1,1
       xloc(idims) = x(idims)+dx(idims)/2.0d0*dble(is1)
-      call get_sqrtgamma(xloc,tmp)
+      call get_g_component(idims,idims,xloc,tmp)
+      tmp = sqrt(tmp)
       integral = integral + tmp*s1(is1)
    end do
 
@@ -546,7 +549,7 @@ contains
   end subroutine int_line
 
   subroutine int_surface(idims,x,dx,  integral)
-    ! integrates the function func over the cell-surface using 
+    ! integrates the cell-surface using 
     ! Simpsons rule. The cell extends over (x-dx/2, x+dx/2)
     
     integer, intent(in)                      :: idims
@@ -600,8 +603,8 @@ contains
 
   end subroutine int_surface
 
-   subroutine int_volume(x,dx,integral)
-    ! integrates the function func over the cell-volume using
+  subroutine int_volume(x,dx,integral)
+    ! integrates the cell-volume using
     ! Simpsons rule.  The cell extends over (x-dx/2, x+dx/2)
 
     double precision, dimension(3), intent(in)              :: x, dx
@@ -666,6 +669,74 @@ contains
 
     
   end subroutine int_volume
+
+   subroutine int_barycentre(idims,x,dx,integral)
+    ! integrates x over the cell-volume for the volume barycentre using
+    ! Simpsons rule.  The cell extends over (x-dx/2, x+dx/2)
+
+    double precision, dimension(3), intent(in)              :: x, dx
+    integer, intent(in)                                     ::idims
+    double precision,  intent(out)                          :: integral
+
+    ! .. local ..
+    integer                                         :: is1,is2,is3
+    double precision                                        :: tmp
+    double precision,save                                   :: s1D(-1:1)  
+     double precision,save                                  ::  s2D(-1:1,-1:1), s(-1:1,-1:1,-1:1)
+    logical, save                                   :: initialize=.true.
+    double precision                                        :: xloc(3)
+    !-----------------------------------------------------------------------------
+    if (initialize) then
+       ! fill matrices for Simpsons rule:
+       s1D = (/1.0d0,4.0d0,1.0d0/)
+       
+       
+       do is2=-1,1
+          do is1=-1,1
+             
+             s2D(is1,is2)=s1D(is1)*s1D(is2)
+             
+          end do
+       end do
+      
+       do is3=-1,1
+         do is2=-1,1
+            do is1=-1,1
+                     s(is1,is2,is3)=s2D(is1,is2)*s1D(is3)
+            end do
+         end do
+       end do
+      
+       initialize = .false.
+    end if
+
+    !--------------------------------
+    ! Now integrate the function over the volume
+    ! Thus obtain an approximation for
+    ! I=\int\int\int sqrt(gamma)*func dx dy dz
+    !--------------------------------
+
+
+
+    integral = 0.0d0
+
+   do is3=-1,1
+    xloc(3)=x(3) + dx(3)*dble(is3)/2.0d0
+      do is2=-1,1
+        xloc(2)=x(2) + dx(2)*dble(is2)/2.0d0
+         do is1=-1,1
+            xloc(1)=x(1) + dx(1)*dble(is1)/2.0d0
+            call get_sqrtgamma(xloc, tmp)
+            integral = integral + tmp*s(is1,is2,is3)*xloc(idims)
+         end do 
+      end do 
+   end do 
+
+    integral = integral *  dx(1)*dx(2)*dx(3)/6.0d0**3 
+
+
+    
+  end subroutine int_barycentre
 
 
 

@@ -430,6 +430,7 @@ contains
     double precision :: xmin1,xmin2,xmin3, xmax1,xmax2,xmax3
     ! logical cell centre (p) and extended-range logical cell centre (e)
     double precision :: p1,p2,p3, e1,e2
+
 #:if GEOM != 'Cartesian'
     ! written by RADIAL_CELL: the two radial faces, their midpoint, the
     ! physical radial extent, and the radial volume barycentre
@@ -440,6 +441,11 @@ contains
     ! volume barycentre
     double precision :: uu, tbar
 #:endif
+#:if GEOM == 'custom'
+   !vector cell centre to pass to metric functions
+   double precision, dimension(3) :: p
+#:endif
+
 
 
     d1=rnode(rpdx1_,igrid); d2=rnode(rpdx2_,igrid); d3=rnode(rpdx3_,igrid)
@@ -465,7 +471,7 @@ contains
     ! mesh, and from its upper corner in the outer ghost layer, so that the
     ! overlapping ghost cells of two neighbouring blocks come out identical to
     ! the last bit.
-    ${GPU_PARALLEL_LOOP("collapse(3) private(p1,p2,p3" + (", fL,fR,rc,ds1,rbar" if GEOM != 'Cartesian' else "") + (", uu,tbar" if GEOM == 'spherical' else "") + ")")}$
+    ${GPU_PARALLEL_LOOP("collapse(3) private(p1,p2,p3" + (", fL,fR,rc,ds1,rbar" if GEOM != 'Cartesian' else "") + (", uu,tbar" if GEOM == 'spherical' else "") +(", p" if GEOM == 'custom' else "") + ")")}$
     do ix3=ixGlo3,ixGhi3
        do ix2=ixGlo2,ixGhi2
           do ix1=ixGlo1,ixGhi1
@@ -529,17 +535,26 @@ contains
                   rc*ds1*dsin(p2-half*d2)*d3
              if (ix3==ixGlo3) bgeo%surfaceC(ix1,ix2,ixGlo3-1,3,igrid) = rc*ds1*d2
    #:else 
-            bgeo%x(ix1,ix2,ix3,1,igrid) = p1
-            bgeo%x(ix1,ix2,ix3,2,igrid) = p2
-            bgeo%x(ix1,ix2,ix3,3,igrid) = p3
+            p=[p1,p2,p3]
 
             bgeo%dx(ix1,ix2,ix3,1,igrid) = d1
             bgeo%dx(ix1,ix2,ix3,2,igrid) = d2
             bgeo%dx(ix1,ix2,ix3,3,igrid) = d3
 
+            call int_volume(p, bgeo%dx(ix1,ix2,ix3,:,igrid), &
+                        bgeo%dvolume(ix1,ix2,ix3,igrid))
+
             do j=1,3
-               call int_surface(j,  bgeo%x(ix1,ix2,ix3,:,igrid),&
-                  bgeo%dx(ix1,ix2,ix3,:,igrid),  bgeo%surfaceC(ix1,ix2,ix3,j,igrid))
+               call int_line(j, p, bgeo%dx(ix1,ix2,ix3,:,igrid), &
+                                    bgeo%ds(ix1,ix2,ix3,j,igrid))
+
+               call int_surface(j,  p,bgeo%dx(ix1,ix2,ix3,:,igrid),  &
+                              bgeo%surfaceC(ix1,ix2,ix3,j,igrid))
+
+               call int_barycentre(j,  p,bgeo%dx(ix1,ix2,ix3,:,igrid),  &
+                                   bgeo%x(ix1,ix2,ix3,j,igrid))
+               
+               bgeo%x(ix1,ix2,ix3,j,igrid) = bgeo%x(ix1,ix2,ix3,j,igrid)/bgeo%dvolume(ix1,ix2,ix3,igrid)
             end do
          
   #:endif
@@ -590,13 +605,6 @@ contains
              bgeo%ds(ix1,ix2,ix3,1,igrid)  = ds1
              bgeo%ds(ix1,ix2,ix3,2,igrid)  = rc*d2
              bgeo%ds(ix1,ix2,ix3,3,igrid)  = rc*dsin(e2)*d3
-#:else   
-             call int_volume(bgeo%x(ix1,ix2,ix3,:,igrid), bgeo%dx(ix1,ix2,ix3,:,igrid), &
-                           bgeo%dvolume(ix1,ix2,ix3,igrid))
-             do j=1,3
-               call int_line(j, bgeo%x(ix1,ix2,ix3,:,igrid), bgeo%dx(ix1,ix2,ix3,:,igrid), &
-                           bgeo%ds(ix1,ix2,ix3,j,igrid))
-             end do
 
 
 #:endif
@@ -610,7 +618,7 @@ contains
     ! neighbouring coarse block whose ghost cells have to match - and its
     ! spacing is doubled, so one loop covers positions, volumes and areas.
     ! As above, only the positions exist in a Cartesian build.
-    ${GPU_PARALLEL_LOOP("collapse(3) private(p1,p2,p3" + (", fL,fR,rc,ds1,rbar" if GEOM != 'Cartesian' else "") + (", uu,tbar" if GEOM == 'spherical' else "") + ")")}$
+    ${GPU_PARALLEL_LOOP("collapse(3) private(p1,p2,p3" + (", fL,fR,rc,ds1,rbar" if GEOM != 'Cartesian' else "") + (", uu,tbar" if GEOM == 'spherical' else "") + (", p" if GEOM == 'custom' else "")+")")}$
     do ix3=1,ixCoGmax3
        do ix2=1,ixCoGmax2
           do ix1=1,ixCoGmax1
@@ -622,7 +630,7 @@ contains
              bgeoc%x(ix1,ix2,ix3,1,igrid) = p1
              bgeoc%x(ix1,ix2,ix3,2,igrid) = p2
              bgeoc%x(ix1,ix2,ix3,3,igrid) = p3
-#:else
+#:elif GEOM != 'custom'
              @:RADIAL_CELL(p1, c1)
 
              bgeoc%dx(ix1,ix2,ix3,1,igrid) = ds1
@@ -646,7 +654,7 @@ contains
              if (ix1==1) bgeoc%surfaceC(0,ix2,ix3,1,igrid) = dabs(fL)*c2*c3
              if (ix2==1) bgeoc%surfaceC(ix1,0,ix3,2,igrid) = rc*ds1*c3
              if (ix3==1) bgeoc%surfaceC(ix1,ix2,0,3,igrid) = ds1*c2
-  #:elif GEOM== 'spherical'
+  #:else
              @:POLAR_BARYCENTRE(p2, c2)
              bgeoc%x(ix1,ix2,ix3,1,igrid) = rbar
              bgeoc%x(ix1,ix2,ix3,2,igrid) = tbar
@@ -664,21 +672,27 @@ contains
                   rc*ds1*dsin(p2-half*c2)*c3
              if (ix3==1) bgeoc%surfaceC(ix1,ix2,0,3,igrid) = rc*ds1*c2
 
-   #:else
-            bgeoc%x(ix1,ix2,ix3,1,igrid) = p1
-            bgeoc%x(ix1,ix2,ix3,2,igrid) = p2
-            bgeoc%x(ix1,ix2,ix3,3,igrid) = p3
+#:else
+            p=[p1,p2,p3]
 
-            bgeoc%dx(ix1,ix2,ix3,1,igrid) = c1
+            bgeoc%dx(ix1,ix2,ix3,1,igrid) = d1
+            bgeoc%dx(ix1,ix2,ix3,2,igrid) = d2
+            bgeoc%dx(ix1,ix2,ix3,3,igrid) = d3
 
-            bgeoc%ds(ix1,ix2,ix3,1,igrid)  = c1
-
-            call int_volume(bgeoc%x(ix1,ix2,ix3,:,igrid), bgeoc%dx(ix1,ix2,ix3,:,igrid), &
-                     bgeoc%dvolume(ix1,ix2,ix3,igrid))
+            call int_volume(p, bgeoc%dx(ix1,ix2,ix3,:,igrid), &
+                        bgeoc%dvolume(ix1,ix2,ix3,igrid))
 
             do j=1,3
-               call int_surface(j,  bgeoc%x(ix1,ix2,ix3,:,igrid),&
-                  bgeoc%dx(ix1,ix2,ix3,:,igrid),  bgeoc%surfaceC(ix1,ix2,ix3,j,igrid))
+               call int_line(j, p, bgeoc%dx(ix1,ix2,ix3,:,igrid), &
+                                    bgeoc%ds(ix1,ix2,ix3,j,igrid))
+
+               call int_surface(j,  p,bgeoc%dx(ix1,ix2,ix3,:,igrid),  &
+                              bgeoc%surfaceC(ix1,ix2,ix3,j,igrid))
+
+               call int_barycentre(j,  p,bgeoc%dx(ix1,ix2,ix3,:,igrid),  &
+                                   bgeoc%x(ix1,ix2,ix3,j,igrid))
+               
+               bgeoc%x(ix1,ix2,ix3,j,igrid) = bgeoc%x(ix1,ix2,ix3,j,igrid)/bgeoc%dvolume(ix1,ix2,ix3,igrid)
             end do
 
   #:endif

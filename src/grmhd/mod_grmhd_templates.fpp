@@ -334,9 +334,9 @@
       s_dot_b = s_dot_b + s_d(i)*b_u(i)
     end do
 
-    call raise3_point(xC(1), xC(2), xC(3), s_d, s_u)
+    call raise3_point(xC, s_d, s_u)
 
-    call square3u(xC(1), xC(2), xC(3), b_u, b_sqr)
+    call square3u(xC, b_u, b_sqr)
 
     s_sqr = s_u(1)*s_d(1) + s_u(2)*s_d(2) + s_u(3)*s_d(3) 
 
@@ -354,7 +354,7 @@
       vel(i)= mu*x *(s_u(i)/d + mu*s_dot_b*b_u(i)/d**2)
     end do
 
-    call square3u(xC(1), xC(2), xC(3), vel, v_sqr)
+    call square3u(xC, vel, v_sqr)
 
     v0_sqr= s_sqr/(h0**2*d**2 + s_sqr)
 
@@ -420,9 +420,9 @@
       s_dot_b = s_dot_b + s_d(i)*b_u(i)
     end do
 
-    call raise3_point(xC(1), xC(2), xC(3), s_d, s_u)
+    call raise3_point(xC, s_d, s_u)
 
-    call square3u(xC(1), xC(2), xC(3), b_u, b_sqr)
+    call square3u(xC, b_u, b_sqr)
 
     s_sqr = s_u(1)*s_d(1) + s_u(2)*s_d(2) + s_u(3)*s_d(3) 
 
@@ -487,13 +487,13 @@
       b_u(i) = u(iw_mag(i))
     end do
 
-    call lower3_point(xC(1), xC(2), xC(3), v4_u, v4_d)
+    call lower3_point(xC, v4_u, v4_d)
 
     v4_sqr = v4_u(1)*v4_d(1) + v4_u(2)*v4_d(2) + v4_u(3)*v4_d(3)
 
     u(lfac_) = sqrt(1 + v4_sqr)
 
-    call lower3_point(xC(1), xC(2), xC(3), b_u, b_d)
+    call lower3_point(xC, b_u, b_d)
 
     v_d = v4_d/u(lfac_)
 
@@ -565,10 +565,10 @@
     p = u(iw_e)
 
 
-    call get_alpha(xC(1), xC(2), xC(3), alpha)
+    call get_alpha(xC, alpha)
 
     do i=1, 3
-      call get_beta(i, xC(1), xC(2), xC(3), beta(i))
+      call get_beta(i, xC, beta(i))
 
       v_u(i) = u(iw_mom(i)) / u(lfac_)
 
@@ -577,9 +577,9 @@
       tr_v(i) = alpha*v_u(i) - beta(i)
     end do
 
-    call lower3_point(xC(1), xC(2), xC(3), v_u, v_d)
+    call lower3_point(xC, v_u, v_d)
 
-    call lower3_point(xC(1), xC(2), xC(3), b_u, b_d)
+    call lower3_point(xC, b_u, b_d)
 
     v_dot_b = 0.0d0
 
@@ -678,9 +678,9 @@ subroutine get_cminmax(u, x, flux_dim, cmin, cmax)
     v_u(i)=u(iw_mom(i))/u(lfac_)
   end do
 
-  call square3u(x(1), x(2), x(3), b_u, b_sqr)
+  call square3u(x, b_u, b_sqr)
 
-  call lower3_point(x(1), x(2), x(3), v_u, v_d)
+  call lower3_point(x, v_u, v_d)
 
   v_dot_b = b_u(1)*v_d(1) + b_u(2)*v_d(2) + b_u(3)*v_d(3)
 
@@ -698,7 +698,7 @@ subroutine get_cminmax(u, x, flux_dim, cmin, cmax)
 
   B =  (1-cms_sqr)*v_u(flux_dim)
 
-  call get_gammainv_component_numerical(flux_dim, flux_dim, x(1), x(2), x(3), gamma_inv)
+  call get_gammainv_component_numerical(flux_dim, flux_dim, x, gamma_inv)
 
   root = cms_sqr*(1 - v_sqr)*( A*gamma_inv - (1-cms_sqr)*v_u(flux_dim)**2)
 
@@ -710,9 +710,9 @@ subroutine get_cminmax(u, x, flux_dim, cmin, cmax)
   cmin = min(max((B - root)/A, -c_light), c_light)
 
   ! apply lapse and shift
-  call get_alpha(x(1), x(2), x(3), alpha)
+  call get_alpha(x, alpha)
 
-  call get_beta(flux_dim, x(1), x(2), x(3), beta)
+  call get_beta(flux_dim, x, beta)
 
   cmax = alpha*cmax - beta
 
@@ -773,7 +773,7 @@ subroutine addsource_local(qdt, dtfactor, qtC, wCT, wCTprim, qt, wnew, x, dr, &
     ! GLM damping -alpha kappa phi (BHAC paper Eq. 43), integrated exactly
     ! over the step; alpha is the lapse, kappa the Dedner-type rate
     ! cmax_global*grmhd_glm_alpha/dx
-    call get_alpha(x(1), x(2), x(3), alpha)
+    call get_alpha(x, alpha)
     wnew(psi_)=wnew(psi_)*dexp(-alpha*qdt*cmax_global*grmhd_glm_alpha/minval(dr))
     
   end if
@@ -815,9 +815,9 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, q
 
     dpsi(3) = (wCTprim3(psi_,3)-wCTprim3(psi_,1))/dx(3)/2.0d0
 
-    call get_gammainv_matrix(x(1), x(2), x(3), gamma_inv)
+    call get_gammainv_matrix(x, gamma_inv)
 
-    call get_alpha(x(1), x(2), x(3), alpha)
+    call get_alpha(x, alpha)
     
     do idir=1,3
       source= 0.0d0
@@ -827,9 +827,6 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, q
 
       wnew(iw_mag(idir)) = wnew(iw_mag(idir)) - qdt* alpha * source
     end do
-    
-
-  
 
 
 
@@ -886,7 +883,7 @@ end subroutine addsource_compact
       v4_u(i) = u(iw_mom(i))
     end do
 
-    call square3u(xC(1), xC(2), xC(3), v4_u, v4_sqr)
+    call square3u(xC, v4_u, v4_sqr)
 
     u(lfac_) = sqrt(1 + v4_sqr)
 

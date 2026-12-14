@@ -66,7 +66,7 @@
 
   !=============================================================================
 
-   subroutine get_sqrtgamma_analytic(x1,x2,x3,sqrtgamma,is_analytic)
+   subroutine get_sqrtgamma_analytic(x,sqrtgamma,is_analytic)
     ${GPU_ROUTINE_SEQ()}$
 
     ! You can specify sqrtgamma here.
@@ -76,7 +76,7 @@
     ! init_metric() will set sqrtgamma_is_analytic from the return-value
     ! of "is_analytic".  
 
-    double precision, intent(in)                     :: x1,x2,x3
+    double precision, intent(in)                     :: x(3)
     double precision, intent(out)                    :: sqrtgamma
     logical, optional                                :: is_analytic
     !-----------------------------------------------------------------------------
@@ -85,14 +85,14 @@
 
   end subroutine get_sqrtgamma_analytic
   !=============================================================================
-   subroutine get_alpha(x1,x2,x3,alpha,iszero,dalphadj_iszero,dalphadj,jdir)
+   subroutine get_alpha(x,alpha,iszero,dalphadj_iszero,dalphadj,jdir)
     ${GPU_ROUTINE_SEQ()}$
 
     ! get the lapse.  Optional parameter is true if lapse is
     ! identically zero (does not really make sense)
     ! Optional parameters jdir and dalphadj request derivatives
     ! \partial_j \alpha ; j=jdir
-    double precision, intent(in)                     :: x1,x2,x3
+    double precision, intent(in)                     :: x(3)
     integer, optional, intent(in)                    :: jdir
     double precision, intent(out)                    :: alpha
     logical, optional, intent(out)                   :: iszero,&
@@ -111,7 +111,7 @@
 
   end subroutine get_alpha
   !=============================================================================
-   subroutine get_beta(idir,x1,x2,x3,beta,iszero,dbetaidj_iszero,dbetaidj,jdir)
+   subroutine get_beta(idir,x,beta,iszero,dbetaidj_iszero,dbetaidj,jdir)
     ${GPU_ROUTINE_SEQ()}$
 
 
@@ -121,7 +121,7 @@
     ! if requested, dbetaidj is the derivative of the contravariant shift.
     ! \partial_j \beta^i ; i=idir, j=jdir
     integer, intent(in)                      :: idir
-    double precision, intent(in)             :: x1,x2,x3
+    double precision, intent(in)             :: x(3)
     integer, optional, intent(in)            :: jdir
     double precision, intent(out)            :: beta
     logical, optional, intent(out)           :: iszero, dbetaidj_iszero
@@ -146,7 +146,7 @@
 
   end subroutine get_beta
   !=============================================================================
-pure subroutine get_g_component(iin,jin,x1,x2,x3,g,iszero,dgdk_iszero,dgdk,kdir)
+pure subroutine get_g_component(iin,jin,x,g,iszero,dgdk_iszero,dgdk,kdir)
     ${GPU_ROUTINE_SEQ()}$
 
     ! This is at the heart of the scheme: Set the (spatial) metric components here
@@ -158,7 +158,7 @@ pure subroutine get_g_component(iin,jin,x1,x2,x3,g,iszero,dgdk_iszero,dgdk,kdir)
     ! The optional argument dgdk_iszero
     integer, intent(in)                      :: iin,jin
     integer, optional, intent(in)            :: kdir
-    double precision, intent(in)             :: x1,x2,x3
+    double precision, intent(in)             :: x(3)
     double precision, intent(out)            :: g
     logical, optional, intent(out)           :: iszero, dgdk_iszero
     double precision, optional, intent(out)  :: dgdk
