@@ -17,6 +17,16 @@
 !> vanishing volume, the face on the axis has zero area, and the TVD limiter
 !> clips what is left - so the real test here is check_pole_ghosts below, which
 !> compares the ghost cells themselves against the exact solution.
+!>
+!> setup = 'diffusion' (diffusion.par, mhd_resistivity) is resistive decay
+!> through the poles instead: gas at rest threaded by eps_b times the uniform
+!> field b0 plus the l = 1 toroidal mode B_phi = j1(k r) sin(theta) and the
+!> l = 1 poloidal mode B_r = 2 j1(k r) cos(theta)/r, B_theta = -(k r j1)'
+!> sin(theta)/r, both decaying as exp(-eta k**2 t). Between them they exercise
+!> every curvature term of curl B and of the vector Laplacian; the uniform part
+!> has neither and must stay put. At eps_b = 1e-3 against p = 1 the Lorentz
+!> force changes the field only at relative order 1e-6, so this is resistive
+!> decay alone, and the r boundaries hold the analytic solution.
 module mod_usr
   use mod_agile
   use mod_physics
@@ -32,14 +42,34 @@ module mod_usr
   double precision :: v0(3) = [1.0d0, 0.5d0, -0.3d0]
   !> the uniform magnetic field, in Cartesian components
   double precision :: b0(3) = [0.2d0, -0.4d0, 0.1d0]
-  ${GPU_DECLARE_COPYIN('rho0, p0, v0, b0')}$
+  !> 'uniform' or 'diffusion', from &usr_list
+  character(len=20) :: setup = 'uniform'
+  logical          :: is_diffusion = .false.
+  !> field amplitude (eps_b, from &usr_list: small for a comparison with the
+  !> analytic decay, larger in diffusion.par so the log resolves the decay), wave number and resistivity of the 'diffusion' setup
+  double precision :: eps_b = 1.0d-3
+  double precision :: kdiff = 4.0d0
+  double precision :: eta_d = 0.0d0
+  ${GPU_DECLARE_COPYIN('rho0, p0, v0, b0, is_diffusion, eps_b, kdiff, eta_d')}$
 
 contains
 
   subroutine usr_init()
+    use mod_comm_lib, only: mpistop
 
     ! set_coordinate_system is no longer required: the coordinate system comes
     ! from `geometry` in &meshlist. Calling it explicitly is still valid.
+
+    call params_read_user(par_files)
+    select case (trim(setup))
+    case ('uniform')
+       is_diffusion = .false.
+    case ('diffusion')
+       is_diffusion = .true.
+       v0 = 0.0d0
+    case default
+       call mpistop("&usr_list setup must be 'uniform' or 'diffusion'")
+    end select
 
     usr_init_one_grid => initonegrid_usr
     usr_special_bc    => specialbound_usr
@@ -47,7 +77,54 @@ contains
 
     call phys_activate()
 
+    eta_d = mhd_eta
+    ${GPU_UPDATE_DEVICE('is_diffusion, v0, eta_d, eps_b')}$
+
   end subroutine usr_init
+
+  subroutine params_read_user(files)
+    use mod_global_parameters, only: unitpar
+    character(len=*), dimension(:), intent(in) :: files
+    integer :: n
+    namelist /usr_list/ setup, eps_b
+
+    do n = 1, size(files)
+       open(unitpar, file=trim(files(n)), status='old')
+       read(unitpar, usr_list, end=111)
+111    close(unitpar)
+    end do
+
+  end subroutine params_read_user
+
+  !> the magnetic field at x and time t, in (r, theta, phi) components: b0,
+  !> or for 'diffusion' eps_b times b0 plus the two decaying l = 1 modes.
+  !> Valid at a signed theta too (ghost cells across a pole): B_r is even in
+  !> theta there, B_theta and B_phi odd, which is what the pole copy's sign
+  !> flips produce.
+  pure subroutine field_at(x, t, b)
+    ! as to_spherical_vector, which it calls
+#ifdef _OPENMP
+    ${GPU_ROUTINE_VECTOR()}$
+#else
+    ${GPU_ROUTINE_SEQ()}$
+#endif
+    double precision, intent(in)  :: x(1:ndim), t
+    double precision, intent(out) :: b(1:3)
+    double precision              :: kr, j1, dxj1, decay
+
+    call to_spherical_vector(x, b0, b)
+    if (.not. is_diffusion) return
+
+    kr    = kdiff*x(1)
+    j1    = sin(kr)/kr**2 - cos(kr)/kr
+    ! d(x j1(x))/dx at x = k r
+    dxj1  = cos(kr)/kr - sin(kr)/kr**2 + sin(kr)
+    decay = exp(-eta_d*kdiff**2*t)
+    b(1) = eps_b*(b(1) + decay*2.0d0*j1*cos(x(2))/x(1))
+    b(2) = eps_b*(b(2) - decay*dxj1*sin(x(2))/x(1))
+    b(3) = eps_b*(b(3) + decay*j1*sin(x(2)))
+
+  end subroutine field_at
 
   !> spherical components at x of a Cartesian vector v0. Used for both the
   !> velocity and the magnetic field, since this is just a change of basis.
@@ -94,7 +171,7 @@ contains
           do ix1 = ixmin1, ixmax1
              x_loc(1:ndim) = x(ix1,ix2,ix3,1:ndim)
              call to_spherical_vector(x_loc, v0, v)
-             call to_spherical_vector(x_loc, b0, b)
+             call field_at(x_loc, 0.0d0, b)
              w(ix1,ix2,ix3,rho_)   = rho0
              w(ix1,ix2,ix3,p_)     = p0
              w(ix1,ix2,ix3,mom(1)) = v(1)
@@ -151,7 +228,7 @@ contains
 
              x_loc(1:ndim) = x(ix1,ix2,ix3,1:ndim)
              call to_spherical_vector(x_loc, v0, v)
-             call to_spherical_vector(x_loc, b0, b)
+             call field_at(x_loc, qt, b)
 
              w(ix1,ix2,ix3,iw_rho)    = rho0
              w(ix1,ix2,ix3,iw_mom(1)) = rho0 * v(1)
@@ -183,7 +260,7 @@ contains
     double precision              :: v(1:3), b(1:3)
 
     call to_spherical_vector(x_loc, v0, v)
-    call to_spherical_vector(x_loc, b0, b)
+    call field_at(x_loc, 0.0d0, b)
     wpt(1:nw)      = 0.0d0
     wpt(iw_rho)    = rho0
     wpt(iw_mom(1)) = rho0 * v(1)

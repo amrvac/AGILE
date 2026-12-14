@@ -33,6 +33,7 @@ contains
 @:to_primitive()
 @:to_conservative()
 @:fix_prim_state()
+@:modify_face_states()
 @:get_cmax()
 @:get_flux()
 @:estimate_speeds_minmax()
@@ -217,6 +218,8 @@ end subroutine finite_volume_local
        ixImin3:ixImax3)
     real(dp)               :: tmp(nw_phys,5)
     real(dp)               :: tmp1(nw_phys,3),tmp2(nw_phys,3),tmp3(nw_phys,3)
+    ! positions of the compact stencil's three points along each direction
+    real(dp)               :: xs1(3,ndim),xs2(3,ndim),xs3(3,ndim)
     ! One face: its 4-cell stencil, its position and its numerical flux
     real(dp)               :: tmp4(nw_phys,4)
     real(dp)               :: xC(ndim)
@@ -349,7 +352,7 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
 #:if GEOM != 'Cartesian' or defined('SOURCE_LOCAL') or defined('SOURCE_NONLOCAL') or defined('SOURCE_COMPACT')
           ! Geometric and optional source terms, on the state all three
           ! directions have updated, as before
-          ${GPU_LOOP_VECTOR("collapse(ndim) private(wnew, tmp, xloc" + (", wCT" if defined('SOURCE_LOCAL') else "") + (", wprim" if defined('SOURCE_LOCAL') or GEOM != 'Cartesian' else "") + (", inv_dvol, dAdV" if GEOM != 'Cartesian' else "") + (", tmp1,tmp2,tmp3" if defined('SOURCE_COMPACT') else "") + (", dloc" if defined('SOURCE_LOCAL') or defined('SOURCE_NONLOCAL') or defined('SOURCE_COMPACT') else "") + ")")}$
+          ${GPU_LOOP_VECTOR("collapse(ndim) private(wnew, tmp, xloc" + (", wCT" if defined('SOURCE_LOCAL') else "") + (", wprim" if defined('SOURCE_LOCAL') or GEOM != 'Cartesian' else "") + (", inv_dvol, dAdV" if GEOM != 'Cartesian' else "") + (", tmp1,tmp2,tmp3,xs1,xs2,xs3" if defined('SOURCE_COMPACT') else "") + (", dloc" if defined('SOURCE_LOCAL') or defined('SOURCE_NONLOCAL') or defined('SOURCE_COMPACT') else "") + ")")}$
           do ix3=ixOmin3,ixOmax3
              do ix2=ixOmin2,ixOmax2
                 do ix1=ixOmin1,ixOmax1
@@ -424,8 +427,12 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
                    tmp1 = uprim(1:nw_phys, ix1-1:ix1+1, ix2, ix3)
                    tmp2 = uprim(1:nw_phys, ix1, ix2-1:ix2+1, ix3)
                    tmp3 = uprim(1:nw_phys, ix1, ix2, ix3-1:ix3+1)
+                   xs1 = bgeo%x(ix1-1:ix1+1, ix2, ix3, 1:ndim, n)
+                   xs2 = bgeo%x(ix1, ix2-1:ix2+1, ix3, 1:ndim, n)
+                   xs3 = bgeo%x(ix1, ix2, ix3-1:ix3+1, 1:ndim, n)
                    call addsource_compact(qdt*dble(idimsmax-idimsmin+1)/dble(ndim),&
                         dtfactor*dble(idimsmax-idimsmin+1)/dble(ndim), qtC, tmp1,tmp2,tmp3, &
+                        xs1, xs2, xs3, &
                         qt, wnew, xloc, dloc, .false. )
                    bgb%w(ix1, ix2, ix3, 1:nw_flux, n) = wnew(1:nw_flux)
 #:endif
@@ -540,12 +547,14 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
 
   !> MUSCL reconstruction in primitive variables at one face from a 4-point
   !> stencil: the face lies between cells 2 and 3, uL is cell 2 plus half its
-  !> limited slope towards it, uR cell 3 minus half its own.
-  pure subroutine muscl_reconstruct_prim(u, typelim, cada3_dx, uL, uR)
+  !> limited slope towards it, uR cell 3 minus half its own. flux_dim is the
+  !> face normal, for the physics' modify_face_states.
+  pure subroutine muscl_reconstruct_prim(u, flux_dim, typelim, cada3_dx, uL, uR)
     use mod_limiter, only: limiter_minmod, limiter_vanleer, limiter_mcbeta, limiter_koren, &
          limiter_cada3
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(in)  :: u(nw_phys,4)
+    integer,  intent(in)  :: flux_dim
     integer,  intent(in)  :: typelim
     !> cada3_radius times the logical cell size along the face normal
     real(dp), intent(in)  :: cada3_dx
@@ -599,6 +608,9 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
     ! three Riemann solvers: this is the single producer of face states.
     call fix_prim_state(uL)
     call fix_prim_state(uR)
+    ! Anything that couples the two states (in MHD the GLM face values of B_n
+    ! and psi) comes last, on admissible states.
+    call modify_face_states(uL, uR, flux_dim)
   end subroutine muscl_reconstruct_prim
 
 
@@ -748,7 +760,7 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
 
     real(dp) :: uL(nw_phys), uR(nw_phys)
 
-    call muscl_reconstruct_prim(u, typelim, cada3_dx, uL, uR)
+    call muscl_reconstruct_prim(u, flux_dim, typelim, cada3_dx, uL, uR)
     call riemann_${solver}$_prim(uL, uR, xC, flux_dim, flux)
   end subroutine reconflux_muscl_${solver}$_prim
 #:enddef
@@ -771,7 +783,7 @@ $:STAR_SOLVER(solver)
 
     real(dp) :: uL(nw_phys), uR(nw_phys)
 
-    call muscl_reconstruct_prim(u, typelim, cada3_dx, uL, uR)
+    call muscl_reconstruct_prim(u, flux_dim, typelim, cada3_dx, uL, uR)
     call riemann_hll_prim(uL, uR, xC, flux_dim, flux)
   end subroutine reconflux_muscl_hll_prim
 
@@ -797,7 +809,7 @@ $:STAR_SOLVER(solver)
     real(dp) :: Fe
 #:endif
 
-    call muscl_reconstruct_prim(u, typelim, cada3_dx, uL, uR)
+    call muscl_reconstruct_prim(u, flux_dim, typelim, cada3_dx, uL, uR)
 
 #:if defined('FLUX_AD')
     ! Rempel et al. (2009): reduce dissipation where reconstruction and cell-centre agree in sign

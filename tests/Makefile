@@ -37,7 +37,8 @@ SRHD_EXTENDED := srhd/jet_3D srhd/spherical srhd/spherical_pole \
                  srhd/cylindrical_pole srhd/log_spherical srhd/log_cylindrical
 MHD_BASIC := mhd/Orszag-Tang_3D mhd/cylindrical_pole
 MHD_EXTENDED := mhd/blast_wave_Cartesian_3D mhd/BrioWu mhd/spherical mhd/cylindrical \
-                mhd/spherical_pole mhd/log_spherical mhd/log_cylindrical
+                mhd/spherical_pole mhd/log_spherical mhd/log_cylindrical \
+                mhd/alfven_flow
 SRMHD_BASIC := srmhd/shock_tube srmhd/spherical_pole
 SRMHD_EXTENDED := srmhd/CPA srmhd/spherical srmhd/cylindrical \
                   srmhd/cylindrical_pole srmhd/log_spherical srmhd/log_cylindrical \

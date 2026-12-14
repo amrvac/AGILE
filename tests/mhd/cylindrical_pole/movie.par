@@ -1,0 +1,38 @@
+! Movie of the resistive decay of diffusion.par, at 32^3 (the step near the axis scales as h^4: 48^3 would take hours), run longer
+! and with a small field so the comparison with the analytic decay is exact
+! (eps_b = 1e-3: the Lorentz force then changes the field at the 1e-6 level).
+!
+!   make arch=gnu
+!   mpirun -np 8 ./agile -i diffusion.par movie.par    ! diffusion_movie*.dat
+!   python movie.py                                     ! movie/diffusion.mp4
+!
+! base_filename is appended to diffusion.par's, giving 'diffusion_movie'.
+
+ &usr_list
+   eps_b = 1.0d-3
+ /
+
+ &mhd_list
+   mhd_eta = 0.1d0
+ /
+
+ &filelist
+   base_filename = '_movie'
+ /
+
+ &savelist
+   itsave(1,2) = 0
+   dtsave_dat  = 0.025d0
+   dtsave_log  = 0.025d0
+ /
+
+ &stoplist
+   time_max = 1.5d0
+ /
+
+ &meshlist
+   max_blocks = 64
+   domain_nx1 = 32
+   domain_nx2 = 32
+   domain_nx3 = 32
+ /

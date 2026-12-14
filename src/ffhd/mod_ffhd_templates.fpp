@@ -75,6 +75,18 @@
   !> The helium abundance
   double precision, public                :: He_abundance=0.1d0
   ${GPU_DECLARE_COPYIN('He_abundance')}$
+  !> Ionization fraction of H
+  !> H_ion_fr = H+/(H+ + H)
+  double precision, public                :: H_ion_fr=1d0
+  ${GPU_DECLARE_COPYIN('H_ion_fr')}$
+  !> Ionization fraction of He
+  !> He_ion_fr = (He2+ + He+)/(He2+ + He+ + He)
+  double precision, public                :: He_ion_fr=1d0
+  ${GPU_DECLARE_COPYIN('He_ion_fr')}$
+  !> Ratio of number He2+ / number He+ + He2+
+  !> He_ion_fr2 = He2+/(He2+ + He+)
+  double precision, public                :: He_ion_fr2=1d0
+  ${GPU_DECLARE_COPYIN('He_ion_fr2')}$
 
   !> The thermal conductivity kappa in hyperbolic thermal conduction
   double precision, public                :: hypertc_kappa=-1.0d0
@@ -122,7 +134,7 @@
 
     namelist /ffhd_list/ ffhd_energy, ffhd_gamma, ffhd_partial_ionization, ffhd_gravity, &
           ffhd_radiative_cooling, ffhd_hyperbolic_thermal_conduction, ffhd_source_usr, ffhd_pdivb, He_abundance, &
-      ffhd_small_pressure, ffhd_small_density
+      ffhd_small_pressure, ffhd_small_density, H_ion_fr, He_ion_fr, He_ion_fr2
 
     do n = 1, size(files)
        open(unitpar, file=trim(files(n)), status="old")
@@ -135,7 +147,7 @@
     if (ffhd_small_density < 0.0d0) call mpistop(&
        "ffhd_small_density should be positive.")
 
-    ${GPU_UPDATE_DEVICE('ffhd_energy, ffhd_gamma, ffhd_partial_ionization, ffhd_gravity, ffhd_radiative_cooling, ffhd_hyperbolic_thermal_conduction, ffhd_source_usr, ffhd_pdivb, He_abundance')}$
+    ${GPU_UPDATE_DEVICE('ffhd_energy, ffhd_gamma, ffhd_partial_ionization, ffhd_gravity, ffhd_radiative_cooling, ffhd_hyperbolic_thermal_conduction, ffhd_source_usr, ffhd_pdivb, He_abundance, H_ion_fr, He_ion_fr, He_ion_fr2')}$
     ${GPU_UPDATE_DEVICE('ffhd_small_pressure, ffhd_small_density')}$
 
 
@@ -159,7 +171,7 @@
     kB = kB_cgs
     !> eq_state_units by default, to be implemented
     a = 1.d0+4.d0*He_abundance
-    b = 2.d0+3.d0*He_abundance
+    b = 1.d0+H_ion_fr+He_abundance*(He_ion_fr*(He_ion_fr2+1.d0)+1.d0)
 
     if(unit_density/=1.d0 .or. unit_numberdensity/=1.d0) then
       if(unit_density/=1.d0) then
@@ -438,6 +450,21 @@ subroutine addsource_nonlocal(qdt, dtfactor, qtC, wCTprim, qt, wnew, x, dx, idir
      ! > p*divb 
      mag5(1:5) = wCTprim(iw_b1-1+idir,1:5)
      divb = (8*mag5(4)-8*mag5(2)-mag5(5)+mag5(1))/12.0_dp/dx(idir)
+#:if GEOM == 'spherical' or GEOM == 'cylindrical'
+     ! In a curvilinear build dx is the physical extent through the cell's
+     ! barycentre x, where b-hat is also evaluated, so the difference above is
+     ! d(b_idir)/ds_idir there. div b-hat adds the terms of the varying face
+     ! areas, once per cell (with idir = 1): (2 b_r + cot(theta) b_theta)/r
+     ! in spherical, b_r/r in cylindrical coordinates, as mhd's extended GLM.
+     if (idir == 1) then
+  #:if GEOM == 'spherical'
+        divb = divb + (2.0_dp*wCTprim(iw_b1,3) &
+             + wCTprim(iw_b1+1,3)*cos(x(2))/sin(x(2))) / x(1)
+  #:else
+        divb = divb + wCTprim(iw_b1,3) / x(1)
+  #:endif
+     end if
+#:endif
      wnew(iw_mom(1)) = wnew(iw_mom(1)) + qdt*wCTprim(iw_e,3)*divb
 #:endif
 

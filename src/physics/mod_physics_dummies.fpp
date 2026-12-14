@@ -110,12 +110,16 @@ end subroutine addsource_nonlocal
 #:enddef
 
 #:def addsource_compact()
-subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, qt, wnew, x, dx, &
-     qsourcesplit)
+subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
+     xs1, xs2, xs3, qt, wnew, x, dx, qsourcesplit)
   ${GPU_ROUTINE_SEQ()}$
 
   real(dp), intent(in)     :: qdt, dtfactor, qtC, qt
   real(dp), intent(in)     :: wCTprim1(nw_phys,3),wCTprim2(nw_phys,3),wCTprim3(nw_phys,3)
+  !> positions (bgeo%x) of the stencil points of wCTprim1..3: xs1(k,:) is the
+  !> position of wCTprim1(:,k), k = 1, 2, 3 the lower neighbour, the cell
+  !> itself and the upper neighbour along direction 1, and so on
+  real(dp), intent(in)     :: xs1(3,ndim),xs2(3,ndim),xs3(3,ndim)
   real(dp), intent(in)     :: x(1:ndim), dx(1:ndim)
   real(dp), intent(inout)  :: wnew(nw_phys)
   logical, intent(in)      :: qsourcesplit
@@ -154,6 +158,19 @@ pure subroutine fix_prim_state(u)
   real(dp), intent(inout) :: u(nw_phys)
 
 end subroutine fix_prim_state
+#:enddef
+
+#:def modify_face_states()
+!> Adjust the two primitive face states of one face together, after
+!> fix_prim_state and before the Riemann solver (upstream MPI-AMRVAC's
+!> phys_modify_wLR). Empty by default; MHD sets the GLM face values of B_n
+!> and psi there.
+pure subroutine modify_face_states(uL, uR, flux_dim)
+  ${GPU_ROUTINE_SEQ()}$
+  real(dp), intent(inout) :: uL(nw_phys), uR(nw_phys)
+  integer,  intent(in)    :: flux_dim
+
+end subroutine modify_face_states
 #:enddef
 
 ! Physics modules with auxiliary variables (nwaux > 0) that are derived from

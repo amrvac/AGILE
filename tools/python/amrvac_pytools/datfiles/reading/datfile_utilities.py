@@ -350,15 +350,27 @@ def get_upsampled_data(istream):
             (domain_nx * 2**(levmax-1), nw), domain_nx having ndim entries.
     """
     hdr = get_header(istream)
-    block_lvls, block_ixs, block_offsets = get_tree_info(istream)
+    block_lvls, block_ixs, block_offsets, block_nghost, block_field_bytes = get_tree_info(istream)
     block_nx = hdr['block_nx']
-    block_shape = np.append(block_nx, hdr['nw'])
+    size_real = hdr.get('size_real', SIZE_DOUBLE)
 
     refined_nx = 2 ** (hdr['levmax'] - 1) * hdr['domain_nx']
     d = np.full(np.append(refined_nx, hdr['nw']), np.nan)
 
-    for lvl, ix, offset in zip(block_lvls, block_ixs, block_offsets):
-        block = get_single_block_data(istream, offset, block_shape)
+    for ileaf, (lvl, ix, offset) in enumerate(zip(block_lvls, block_ixs, block_offsets)):
+        # As read_block: a version-6 block may carry a ghost halo and be single
+        # precision or ZFP-compressed. Up to version 5 the per-block ghost
+        # counts are not trusted and the block is read as interior only, as
+        # before version 6 existed: MPI-AMRVAC's slice files store counts that
+        # do not describe their ghost-free data (seen: [0, 1, 7, 5] in front of
+        # a 16x16 block without halo).
+        nghost = block_nghost[ileaf] if hdr['datfile_version'] >= 6 else np.zeros(2 * hdr['ndim'], dtype=int)
+        shape = block_shape_with_ghost(hdr, nghost)
+        if hdr['compression'] == 'zfp':
+            block = get_single_block_data_zfp(istream, offset, block_field_bytes[ileaf], shape)
+        else:
+            block = get_single_block_data(istream, offset, shape, size_real)
+        block = strip_ghost(block, hdr, nghost)
         factor = 2 ** (hdr['levmax'] - lvl)
         for axis in range(hdr['ndim']):
             block = np.repeat(block, factor, axis=axis)

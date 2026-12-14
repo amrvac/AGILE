@@ -53,8 +53,23 @@ contains
 
 #:if GEOM != 'Cartesian'
                    ! In a curvilinear system the coordinate spacing is not a
-                   ! length: use the physical cell sizes set by fillgeo.
-                   dxinv(1:ndim) = one / bgeo%ds(ix1, ix2, ix3, 1:ndim, igrid)
+                   ! length. The CFL length per direction is the one the
+                   ! flux update itself sets, V / A: the first-order update
+                   ! dU = -dt/V (lambda A U_out - ...) stays monotone for
+                   ! dt lambda A/V <= 1, A the larger of the cell's two faces
+                   ! in that direction (the outflow face at worst). It is not
+                   ! a distance through any one point of the cell, and in a
+                   ! cell on an axis (one face of zero area) it is well below
+                   ! the extent through the barycentre.
+                   dxinv(1) = max(bgeo%surfaceC(ix1, ix2, ix3, 1, igrid), &
+                        bgeo%surfaceC(ix1-1, ix2, ix3, 1, igrid)) &
+                        / bgeo%dvolume(ix1, ix2, ix3, igrid)
+                   dxinv(2) = max(bgeo%surfaceC(ix1, ix2, ix3, 2, igrid), &
+                        bgeo%surfaceC(ix1, ix2-1, ix3, 2, igrid)) &
+                        / bgeo%dvolume(ix1, ix2, ix3, igrid)
+                   dxinv(3) = max(bgeo%surfaceC(ix1, ix2, ix3, 3, igrid), &
+                        bgeo%surfaceC(ix1, ix2, ix3-1, 3, igrid)) &
+                        / bgeo%dvolume(ix1, ix2, ix3, igrid)
 #:endif
 
                    cmaxtot = 0.0d0

@@ -67,6 +67,7 @@
  /
 
  &ffhd_list
+   ffhd_pdivb                         = .true.   ! with the curvilinear div b terms
    ffhd_gravity                       = .false.
    ffhd_hyperbolic_thermal_conduction = .false.
    ffhd_radiative_cooling             = .false.
