@@ -1227,6 +1227,12 @@ or theta), so the formulas must hold there too. Writing the field in
 Cartesian components and projecting it does that
 (`tests/mhd/b0_split_cylindrical`, `tests/mhd/b0_split_spherical`).
 
+At start-up and restart the code differentiates `usr_b0_field` numerically
+and stops if `usr_j0_field` is not its curl, or if div **B0** is not zero, to
+1e-5 of the local field gradients. The step is 1 % of a cell, so the result
+does not depend on the resolution. The log line `B0 splitting: relative error`
+gives both numbers.
+
 ### Magnetic field divergence {: #par_divbfix }
 AGILE controls div **B** with GLM (Dedner et al. 2002): an extra variable
 `psi` carries divergence errors away and damps them, at a rate set by

@@ -10,6 +10,9 @@ module mod_amr_solution_node
   public :: getnode, putnode
   public :: alloc_node, alloc_state
   public :: dealloc_node
+#:if defined('B0SPLIT')
+  public :: check_b0_split
+#:endif
 
 contains
 
@@ -710,6 +713,130 @@ contains
     end do
 
   end subroutine fill_nwextra_device
+#:endif
+
+#:if defined('B0SPLIT')
+  !> Stop unless usr_j0_field is the curl of usr_b0_field and div B0 = 0, at
+  !> every cell centre of the starting grid. Both are needed for J0 x B0 to be
+  !> the divergence of the B0 B0 stress.
+  subroutine check_b0_split()
+    use mod_global_parameters
+
+    double precision, parameter :: tol = 1.0d-5
+    integer          :: iigrid, igrid, ix1, ix2, ix3, idir
+    double precision :: xloc(1:ndim), h(1:ndim), err_j, err_div
+    double precision :: ej_mype, ed_mype, err(2)
+
+    ej_mype = 0.0d0
+    ed_mype = 0.0d0
+    ${GPU_PARALLEL_LOOP_GANG("private(igrid) reduction(max:ej_mype,ed_mype)")}$
+    do iigrid = 1, igridstail
+       igrid = igrids(iigrid)
+       ${GPU_LOOP_VECTOR("collapse(3) reduction(max:ej_mype,ed_mype) private(xloc, h, idir, err_j, err_div)")}$
+       do ix3 = ixMlo3, ixMhi3
+          do ix2 = ixMlo2, ixMhi2
+             do ix1 = ixMlo1, ixMhi1
+                do idir = 1, ndim
+                   xloc(idir) = bgeo%x(ix1,ix2,ix3,idir,igrid)
+                end do
+                h(1) = bgeo%x(ix1+1,ix2,ix3,1,igrid) - xloc(1)
+                h(2) = bgeo%x(ix1,ix2+1,ix3,2,igrid) - xloc(2)
+                h(3) = bgeo%x(ix1,ix2,ix3+1,3,igrid) - xloc(3)
+                call b0_split_error(xloc, h, err_j, err_div)
+                ej_mype = max(ej_mype, err_j)
+                ed_mype = max(ed_mype, err_div)
+             end do
+          end do
+       end do
+    end do
+
+    call MPI_ALLREDUCE([ej_mype, ed_mype], err, 2, MPI_DOUBLE_PRECISION, MPI_MAX, &
+       icomm, ierrmpi)
+
+    if (mype == 0) write(*,'(2(a,es9.2))') &
+       ' B0 splitting: relative error of J0 = curl B0: ', err(1), ', of div B0 = 0: ', err(2)
+    if (err(1) > tol) call mpistop("mhd_b0_split: usr_j0_field is not the curl of usr_b0_field")
+    if (err(2) > tol) call mpistop("mhd_b0_split: usr_b0_field is not divergence free")
+
+  end subroutine check_b0_split
+
+  !> Errors of J0 = curl B0 and div B0 = 0 at x, relative to the size of the
+  !> field gradients. The derivatives are fourth-order differences of
+  !> usr_b0_field over 1 % of the cell size dxc, so they do not see the mesh.
+  pure subroutine b0_split_error(x, dxc, err_j, err_div)
+    use mod_global_parameters, only: ndim
+    use mod_usr, only: usr_b0_field, usr_j0_field
+    ${GPU_ROUTINE_SEQ()}$
+    double precision, intent(in)  :: x(1:ndim), dxc(1:ndim)
+    double precision, intent(out) :: err_j, err_div
+
+    double precision :: b(3), bs(3), j0(3), curl(3)
+    double precision :: g(3,3), xs(1:ndim), scl(3), h, div, bmag, gmag, ref, wgt
+    integer          :: i, k, n
+
+    ! physical length of a unit step in each coordinate
+    scl(1:3) = 1.0d0
+#:if GEOM == 'cylindrical'
+    scl(3) = x(1)
+#:elif GEOM == 'spherical'
+    scl(2) = x(1)
+    scl(3) = x(1)*sin(x(2))
+#:endif
+
+    call usr_b0_field(x, b)
+    call usr_j0_field(x, j0)
+    bmag = sqrt(b(1)**2 + b(2)**2 + b(3)**2)
+
+    ! g(i,k): derivative of component i along direction k
+    gmag = 0.0d0
+    ref  = 0.0d0
+    do k = 1, 3
+       h = 1.0d-2*dxc(k)
+       g(1:3,k) = 0.0d0
+       ! xs is rebuilt for every point: nvfortran with -Minline gets a reused
+       ! xs wrong on the GPU
+       do n = -2, 2
+          if (n == 0) cycle
+          do i = 1, ndim
+             xs(i) = x(i)
+             if (i == k) xs(i) = x(i) + n*h
+          end do
+          call usr_b0_field(xs, bs)
+          if (abs(n) == 1) wgt = n*8.0d0/12.0d0
+          if (abs(n) == 2) wgt = -0.5d0*n/12.0d0
+          g(1:3,k) = g(1:3,k) + wgt*bs(1:3)/(h*scl(k))
+       end do
+       gmag = max(gmag, abs(g(1,k)), abs(g(2,k)), abs(g(3,k)))
+       ref = max(ref, bmag/abs(dxc(k)*scl(k)))
+    end do
+
+#:if GEOM == 'cylindrical'
+    ! (r, z, phi)
+    curl(1) = g(2,3) - g(3,2)
+    curl(2) = g(3,1) + b(3)/x(1) - g(1,3)
+    curl(3) = g(1,2) - g(2,1)
+    div     = g(1,1) + b(1)/x(1) + g(2,2) + g(3,3)
+    gmag    = max(gmag, bmag/x(1))
+#:elif GEOM == 'spherical'
+    h       = cos(x(2))/scl(3)
+    curl(1) = g(3,2) + h*b(3) - g(2,3)
+    curl(2) = g(1,3) - g(3,1) - b(3)/x(1)
+    curl(3) = g(2,1) + b(2)/x(1) - g(1,2)
+    div     = g(1,1) + 2.0d0*b(1)/x(1) + g(2,2) + h*b(2) + g(3,3)
+    gmag    = max(gmag, bmag/x(1), bmag*abs(h))
+#:else
+    curl(1) = g(3,2) - g(2,3)
+    curl(2) = g(1,3) - g(3,1)
+    curl(3) = g(2,1) - g(1,2)
+    div     = g(1,1) + g(2,2) + g(3,3)
+#:endif
+
+    ! the second term covers the round-off of the differences in a uniform field
+    ref = max(gmag, abs(j0(1)), abs(j0(2)), abs(j0(3))) + 1.0d-6*ref + tiny(1.0d0)
+    err_j   = max(abs(curl(1) - j0(1)), abs(curl(2) - j0(2)), abs(curl(3) - j0(3)))/ref
+    err_div = abs(div)/ref
+
+  end subroutine b0_split_error
 #:endif
 
   !> allocate memory to physical state of igrid node
