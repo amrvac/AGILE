@@ -677,7 +677,11 @@ contains
   !> makes no assumption about where in w they live.
   subroutine fill_nwextra_device(igrid)
     use mod_global_parameters
+#:if defined('B0SPLIT')
+    use mod_usr, only: usr_b0_field, usr_j0_field
+#:else
     use mod_usr, only: usr_set_nwextra
+#:endif
 
     integer, intent(in) :: igrid
 
@@ -692,7 +696,12 @@ contains
        do ix2 = ixGlo2, ixGhi2
           do ix1 = ixGlo1, ixGhi1
              xloc(1:ndim) = bgeo%x(ix1,ix2,ix3,1:ndim,igrid)
+#:if defined('B0SPLIT')
+             call usr_b0_field(xloc, wx(1:3))
+             call usr_j0_field(xloc, wx(4:6))
+#:else
              call usr_set_nwextra(xloc, wx(1:nwextra))
+#:endif
              do iwx = 1, nwextra
                 bg(1)%w(ix1,ix2,ix3, iw_extra(iwx), igrid) = wx(iwx)
              end do

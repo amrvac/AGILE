@@ -403,7 +403,13 @@ level (`fix_conserve_at_step`).
 Compile-time flag `B0SPLIT`, Cartesian only: the grid holds **B1** = **B** - **B0**
 and e1 = p/(gamma-1) + rho v^2/2 + B1^2/2; `usr_b0_field` and `usr_j0_field`
 in `mod_usr` give **B0** and its curl (see `doc/par.md`). Anything that needs
-the physical field must add **B0** to `iw_mag`. `hllc_flux_b0`/`hlld_flux_b0`
+the physical field must add **B0** to `iw_mag`. **B0** and **J0** are static
+`nwextra` variables (`b0_`, `j0_`), filled by `fill_nwextra_device` and
+interpolated to the faces in `muscl_reconstruct_prim`. `bg_assign`/`bg_accum`
+combine only `1:nwgc` and copy such extras, since Runge-Kutta weights add up
+to one only to round-off. The two flux layouts agree to round-off with
+HLLC/HLLD here, and bit for bit when built without fused multiply-add
+(`-Mnofma -gpu=nofma`). `hllc_flux_b0`/`hlld_flux_b0`
 solve in the total field and convert the flux, so the star solvers themselves
 are untouched. The energy flux has no `B0_n psi` term, as upstream: adding
 -B0_n psi makes a uniform-**B0** run equal the unsplit one to print precision

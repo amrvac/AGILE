@@ -12,7 +12,7 @@
 #:def phys_vars()
 
   integer, parameter :: dp = kind(0.0d0)
-  integer, parameter, public              :: nw_phys=2+2*ndim+1+${N_TRACER_}$ &
+  integer, parameter, public              :: nw_phys=2+2*ndim+1+${N_TRACER_}$#{if defined('B0SPLIT')}#+6#{endif}# &
 #:if defined('HYPERTC_ANISO')
     + ndim
 #:elif defined('HYPERTC')
@@ -28,6 +28,13 @@
     + 1
 #:else
     + 0
+#:endif
+
+#:if defined('B0SPLIT')
+  !> First slots of the static B0 and J0 = curl B0, extra variables behind the
+  !> flux variables: filled in alloc_node, interpolated to the faces in
+  !> muscl_reconstruct_prim
+  integer, parameter, public              :: b0_=nw_flux+1, j0_=nw_flux+4
 #:endif
 
   !> Number of leading variables the MUSCL reconstruction limits (1:nw_recon).
@@ -418,6 +425,16 @@
     ${GPU_UPDATE_DEVICE('tracer')}$
 #:endif
 
+#:if defined('B0SPLIT')
+    do idir = 1, 3
+       idum = var_set_extravar('b0', 'b0', idir)
+    end do
+    do idir = 1, 3
+       idum = var_set_extravar('j0', 'j0', idir)
+    end do
+    if (nw /= nw_phys) call mpistop("phys_init: B0 and J0 are not behind the flux variables")
+#:endif
+
     ! set number of variables which need update ghostcells
     nwgc=nwflux
     ${GPU_UPDATE_DEVICE('nwgc')}$
@@ -508,9 +525,6 @@ subroutine addsource_local(qdt, dtfactor, qtC, wCT, wCTprim, qt, wnew, x, dr, &
 #:if defined('COOLING')
   use mod_radiative_cooling, only: rc_fl, radiative_cooling_add_source
 #:endif
-#:if defined('B0SPLIT')
-  use mod_usr, only: usr_b0_field, usr_j0_field
-#:endif
   use mod_global_parameters, only:cmax_global
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(in)     :: qdt, dtfactor, qtC, qt
@@ -531,8 +545,8 @@ subroutine addsource_local(qdt, dtfactor, qtC, wCT, wCTprim, qt, wnew, x, dr, &
      !---------------------------------
 #:if defined('B0SPLIT')
      ! J0 x B0 replaces the B0 B0 stress; the energy gets -J0.(v x B)
-     call usr_b0_field(x, b0)
-     call usr_j0_field(x, j0)
+     b0(1:3) = wCTprim(b0_:b0_+2)
+     j0(1:3) = wCTprim(j0_:j0_+2)
      bt(1:3) = wCTprim(iw_mag(1:3)) + b0(1:3)
      vxb(1) = wCTprim(iw_mom(2))*bt(3) - wCTprim(iw_mom(3))*bt(2)
      vxb(2) = wCTprim(iw_mom(3))*bt(1) - wCTprim(iw_mom(1))*bt(3)
@@ -581,9 +595,6 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
 #:if defined('ETA_USR')
   use mod_usr, only: eta_usr
 #:endif
-#:if defined('B0SPLIT')
-  use mod_usr, only: usr_b0_field
-#:endif
   ${GPU_ROUTINE_SEQ()}$
 
   real(dp), intent(in)     :: qdt, dtfactor, qtC, qt
@@ -631,7 +642,7 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
 
   if (.not. qsourcesplit) then 
 #:if defined('B0SPLIT')
-     call usr_b0_field(x, b0c)
+     b0c(1:3) = wCTprim1(b0_:b0_+2,2)
 #:endif
      !---------------------------------
      ! unsplit sources
@@ -1228,37 +1239,24 @@ end subroutine addsource_geometry
 
 #:def get_flux()
 #:if defined('B0SPLIT')
+  !> Flux of the split system for the field B0 + B1 (u holds B1 and B0); with
+  !> B0 = 0 it is the flux of the unsplit system.
   subroutine get_flux(u, xC, flux_dim, flux)
-    use mod_usr, only: usr_b0_field
-    ${GPU_ROUTINE_SEQ()}$
-    real(dp), intent(in)  :: u(nw_phys)
-    real(dp), intent(in)  :: xC(1:ndim)
-    integer, intent(in)   :: flux_dim
-    real(dp), intent(out) :: flux(nw_flux)
-    real(dp)              :: b0(3)
-
-    call usr_b0_field(xC, b0)
-    call get_flux_b0(u, b0, flux_dim, flux)
-
-  end subroutine get_flux
-
-  !> Flux of the split system for the field B0 + B1 (u holds B1); b0 = 0
-  !> gives the flux of the unsplit system.
-  subroutine get_flux_b0(u, b0, flux_dim, flux)
     use mod_global_parameters, only: cmax_global
 #:if defined('HYPERTC')
     use mod_global_parameters, only: smalldouble
 #:endif
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(in)  :: u(nw_phys)
-    real(dp), intent(in)  :: b0(3)
+    real(dp), intent(in)  :: xC(1:ndim)
     integer, intent(in)   :: flux_dim
     real(dp), intent(out) :: flux(nw_flux)
-    real(dp)              :: ptotal, bt(3)
+    real(dp)              :: ptotal, b0(3), bt(3)
 #:if defined('HYPERTC') and not defined('HYPERTC_ANISO')
     real(dp)              :: Bmag2_tc, Bmag_tc
 #:endif
 
+    b0(1:3) = u(b0_:b0_+2)
     bt(1:3) = u(iw_mag(1:3)) + b0(1:3)
 
     ! Hyperbolic TC field geometry
@@ -1326,7 +1324,7 @@ end subroutine addsource_geometry
     flux(iw_q) = 0.0_dp
 #:endif
 
-  end subroutine get_flux_b0
+  end subroutine get_flux
 #:else
   subroutine get_flux(u, xC, flux_dim, flux)
     use mod_global_parameters, only: cmax_global
@@ -1414,23 +1412,16 @@ end subroutine addsource_geometry
 !> Returns maximum local signal speed |v_n| + c_f (fast magnetosonic) from primitive state u in direction flux_dim;
 !> used in LLF/TVDLF flux estimation.
 pure real(dp) function get_cmax(u, x, flux_dim) result(wC)
-#:if defined('B0SPLIT')
-  use mod_usr, only: usr_b0_field
-#:endif
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(in)  :: u(nw_phys)
   real(dp), intent(in)  :: x(1:ndim)
   integer, intent(in)   :: flux_dim
 
   real(dp) :: inv_rho, b2, cfast2, bt(3)
-#:if defined('B0SPLIT')
-  real(dp) :: b0(3)
-#:endif
 
   bt(1:3) = u(iw_mag(1:3))
 #:if defined('B0SPLIT')
-  call usr_b0_field(x, b0)
-  bt(1:3) = bt(1:3) + b0(1:3)
+  bt(1:3) = bt(1:3) + u(b0_:b0_+2)
 #:endif
   inv_rho=1.0_dp/u(iw_rho)
   wC=mhd_gamma*u(iw_e)*inv_rho
@@ -1474,9 +1465,6 @@ end function get_Rfactor
 !> Davis (1988) min/max wave speed estimates wL = min(v_n - c_f), wR = max(v_n + c_f) (fast magnetosonic) over left/right states;
 !> used in HLL flux estimation.
 subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
-#:if defined('B0SPLIT')
-  use mod_usr, only: usr_b0_field
-#:endif
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(in)  :: uL(nw_phys), uR(nw_phys)
   real(dp), intent(in)  :: xC(ndim)
@@ -1485,16 +1473,12 @@ subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
 
   real(dp) :: inv_rho, cs2, cA2, cAn2, sum2, discriminant, cfL, cfR
   real(dp) :: btL(3), btR(3)
-#:if defined('B0SPLIT')
-  real(dp) :: b0(3)
-#:endif
 
   btL(1:3) = uL(iw_mag(1:3))
   btR(1:3) = uR(iw_mag(1:3))
 #:if defined('B0SPLIT')
-  call usr_b0_field(xC, b0)
-  btL(1:3) = btL(1:3) + b0(1:3)
-  btR(1:3) = btR(1:3) + b0(1:3)
+  btL(1:3) = btL(1:3) + uL(b0_:b0_+2)
+  btR(1:3) = btR(1:3) + uR(b0_:b0_+2)
 #:endif
 
   ! Left state
@@ -1684,7 +1668,6 @@ end subroutine hllc_star_flux
 !> F(e1) = F(e) - B0_t.F(B_t), F(m_i) = F_tot(m_i) + B0_n B0_i - delta_in B0^2/2.
 !> uL/uR are primitive (B1) on entry and conservative (B1, e1) on exit.
 subroutine hllc_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
-  use mod_usr, only: usr_b0_field
   use mod_global_parameters, only: cmax_global
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(inout) :: uL(nw_phys), uR(nw_phys)
@@ -1695,17 +1678,18 @@ subroutine hllc_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
   logical,  intent(out)   :: degenerate
 
   real(dp) :: utL(nw_phys), utR(nw_phys), ftl(nw_flux), ftr(nw_flux)
-  real(dp) :: b0(3), zero(3)
+  real(dp) :: b0(3)
   integer  :: idir
 
-  call usr_b0_field(xC, b0)
-  zero = 0._dp
+  b0(1:3) = uL(b0_:b0_+2)
   utL = uL
   utR = uR
   utL(iw_mag(1:3)) = utL(iw_mag(1:3)) + b0(1:3)
   utR(iw_mag(1:3)) = utR(iw_mag(1:3)) + b0(1:3)
-  call get_flux_b0(utL, zero, flux_dim, ftl)
-  call get_flux_b0(utR, zero, flux_dim, ftr)
+  utL(b0_:b0_+2) = 0._dp
+  utR(b0_:b0_+2) = 0._dp
+  call get_flux(utL, xC, flux_dim, ftl)
+  call get_flux(utR, xC, flux_dim, ftr)
   ! psi cleans B1
   ftl(psi_) = cmax_global**2*uL(iw_mag(flux_dim))
   ftr(psi_) = cmax_global**2*uR(iw_mag(flux_dim))
@@ -1969,7 +1953,6 @@ end subroutine hlld_double_star_state
 !> F(e1) = F(e) - B0_t.F(B_t), F(m_i) = F_tot(m_i) + B0_n B0_i - delta_in B0^2/2.
 !> uL/uR are primitive (B1) on entry and conservative (B1, e1) on exit.
 subroutine hlld_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
-  use mod_usr, only: usr_b0_field
   use mod_global_parameters, only: cmax_global
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(inout) :: uL(nw_phys), uR(nw_phys)
@@ -1980,17 +1963,18 @@ subroutine hlld_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
   logical,  intent(out)   :: degenerate
 
   real(dp) :: utL(nw_phys), utR(nw_phys), ftl(nw_flux), ftr(nw_flux)
-  real(dp) :: b0(3), zero(3)
+  real(dp) :: b0(3)
   integer  :: idir
 
-  call usr_b0_field(xC, b0)
-  zero = 0._dp
+  b0(1:3) = uL(b0_:b0_+2)
   utL = uL
   utR = uR
   utL(iw_mag(1:3)) = utL(iw_mag(1:3)) + b0(1:3)
   utR(iw_mag(1:3)) = utR(iw_mag(1:3)) + b0(1:3)
-  call get_flux_b0(utL, zero, flux_dim, ftl)
-  call get_flux_b0(utR, zero, flux_dim, ftr)
+  utL(b0_:b0_+2) = 0._dp
+  utR(b0_:b0_+2) = 0._dp
+  call get_flux(utL, xC, flux_dim, ftl)
+  call get_flux(utR, xC, flux_dim, ftr)
   ! psi cleans B1
   ftl(psi_) = cmax_global**2*uL(iw_mag(flux_dim))
   ftr(psi_) = cmax_global**2*uR(iw_mag(flux_dim))

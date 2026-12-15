@@ -102,7 +102,8 @@ module mod_usr_methods
   !     double precision, intent(in)  :: x(1:ndim)
   !     double precision, intent(out) :: b0(3)
   !
-  ! evaluated wherever the field is needed, so nothing is stored. The three
+  ! evaluated by fill_nwextra_device at every cell centre when a block is
+  ! created, and kept in the extra variables b01..b03, j01..j03. The three
   ! pointers below are the inherited host-side interface and are not called.
 
   ! Set time-independent magnetic field for B0 splitting

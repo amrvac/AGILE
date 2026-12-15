@@ -211,7 +211,7 @@ type = "flag"
 name = "B0SPLIT"
 flags = ["fypp", "hash"]
 default = false
-implies = ["components.source_local"]
+implies = ["components.source_local", "components.fill_nwextra_analytic"]
 
 [mhd_list.mhd_energy_only]
 type = "flag"

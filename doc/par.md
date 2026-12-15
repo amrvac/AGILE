@@ -1205,8 +1205,11 @@ pure subroutine usr_j0_field(x, j0)   ! curl B0 at x
   double precision, intent(out) :: b0(3)
 ```
 
-They are evaluated on the fly at cell centres and face centres, so nothing
-is stored and **B0** needs no boundary condition. Fluxes, wave speeds and
+They are evaluated at every cell centre, ghost cells included, when a block
+is created, and kept in the extra variables `b01`..`b03` and `j01`..`j03`
+(also in the output), so a costly formula costs nothing per step and **B0**
+needs no boundary condition. At the faces **B0** is interpolated to fourth
+order. The six variables are stored for every time level. Fluxes, wave speeds and
 the conduction use the total field; the Lorentz force of **B0** on itself
 enters as the source **J0** x **B0**, and the energy gets
 -**J0**.(**v** x **B**). `w` and the output hold **B1** and e1, and
