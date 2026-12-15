@@ -118,6 +118,10 @@ contains
     ! still call set_coordinate_system itself; it need not.
     call set_coordinate_system_from_config()
 
+#:if defined('EQUISPLIT')
+    usr_equilibrium_host => usr_equilibrium
+
+#:endif
     ! the user_init routine should load a physics module
     call usr_init()
 

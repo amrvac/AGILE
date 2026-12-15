@@ -681,7 +681,7 @@ contains
   subroutine fill_nwextra_device(igrid)
     use mod_global_parameters
 #:if defined('B0SPLIT')
-    use mod_usr, only: usr_b0_field, usr_j0_field
+    use mod_usr, only: usr_b0_field, usr_j0_field#{if defined('EQUISPLIT')}#, usr_equilibrium#{endif}#
 #:else
     use mod_usr, only: usr_set_nwextra
 #:endif
@@ -702,6 +702,9 @@ contains
 #:if defined('B0SPLIT')
              call usr_b0_field(xloc, wx(1:3))
              call usr_j0_field(xloc, wx(4:6))
+#:if defined('EQUISPLIT')
+             call usr_equilibrium(xloc, wx(7), wx(8))
+#:endif
 #:else
              call usr_set_nwextra(xloc, wx(1:nwextra))
 #:endif
@@ -724,15 +727,16 @@ contains
 
     double precision, parameter :: tol = 1.0d-5
     integer          :: iigrid, igrid, ix1, ix2, ix3, idir
-    double precision :: xloc(1:ndim), h(1:ndim), err_j, err_div
-    double precision :: ej_mype, ed_mype, err(2)
+    double precision :: xloc(1:ndim), h(1:ndim), err_j, err_div, err_f
+    double precision :: ej_mype, ed_mype, ef_mype, err(3)
 
     ej_mype = 0.0d0
     ed_mype = 0.0d0
-    ${GPU_PARALLEL_LOOP_GANG("private(igrid) reduction(max:ej_mype,ed_mype)")}$
+    ef_mype = 0.0d0
+    ${GPU_PARALLEL_LOOP_GANG("private(igrid) reduction(max:ej_mype,ed_mype,ef_mype)")}$
     do iigrid = 1, igridstail
        igrid = igrids(iigrid)
-       ${GPU_LOOP_VECTOR("collapse(3) reduction(max:ej_mype,ed_mype) private(xloc, h, idir, err_j, err_div)")}$
+       ${GPU_LOOP_VECTOR("collapse(3) reduction(max:ej_mype,ed_mype,ef_mype) private(xloc, h, idir, err_j, err_div, err_f)")}$
        do ix3 = ixMlo3, ixMhi3
           do ix2 = ixMlo2, ixMhi2
              do ix1 = ixMlo1, ixMhi1
@@ -745,18 +749,27 @@ contains
                 call b0_split_error(xloc, h, err_j, err_div)
                 ej_mype = max(ej_mype, err_j)
                 ed_mype = max(ed_mype, err_div)
+#:if defined('EQUISPLIT')
+                call equi_split_error(xloc, h, err_f)
+                ef_mype = max(ef_mype, err_f)
+#:endif
              end do
           end do
        end do
     end do
 
-    call MPI_ALLREDUCE([ej_mype, ed_mype], err, 2, MPI_DOUBLE_PRECISION, MPI_MAX, &
+    call MPI_ALLREDUCE([ej_mype, ed_mype, ef_mype], err, 3, MPI_DOUBLE_PRECISION, MPI_MAX, &
        icomm, ierrmpi)
 
     if (mype == 0) write(*,'(2(a,es9.2))') &
        ' B0 splitting: relative error of J0 = curl B0: ', err(1), ', of div B0 = 0: ', err(2)
     if (err(1) > tol) call mpistop("mhd_b0_split: usr_j0_field is not the curl of usr_b0_field")
     if (err(2) > tol) call mpistop("mhd_b0_split: usr_b0_field is not divergence free")
+#:if defined('EQUISPLIT')
+    if (mype == 0) write(*,'(a,es9.2)') &
+       ' Equilibrium splitting: relative error of -grad p0 + rho0 g + J0 x B0 = 0: ', err(3)
+    if (err(3) > tol) call mpistop("mhd_equi_split: the equilibrium is not in force balance")
+#:endif
 
   end subroutine check_b0_split
 
@@ -837,6 +850,75 @@ contains
     err_div = abs(div)/ref
 
   end subroutine b0_split_error
+
+#:if defined('EQUISPLIT')
+  !> Error of -grad p0 + rho0 g + J0 x B0 = 0 at x, relative to the largest of
+  !> the three forces; grad p0 is taken as in b0_split_error
+  pure subroutine equi_split_error(x, dxc, err_f)
+    use mod_global_parameters, only: ndim
+    use mod_usr, only: usr_b0_field, usr_j0_field, usr_equilibrium
+#:if defined('GRAVITY')
+    use mod_usr, only: gravity_field
+    use mod_physics_vars, only: nw_phys
+#:endif
+    ${GPU_ROUTINE_SEQ()}$
+    double precision, intent(in)  :: x(1:ndim), dxc(1:ndim)
+    double precision, intent(out) :: err_f
+
+    double precision :: b(3), j0(3), jxb(3), xs(1:ndim), scl(3)
+    double precision :: rho0, p0, rs, ps, h, gradp, grav, wgt, ref, res
+    integer          :: i, k, n
+#:if defined('GRAVITY')
+    double precision :: w(nw_phys)
+
+    w = 0.0d0
+#:endif
+    scl(1:3) = 1.0d0
+#:if GEOM == 'cylindrical'
+    scl(3) = x(1)
+#:elif GEOM == 'spherical'
+    scl(2) = x(1)
+    scl(3) = x(1)*sin(x(2))
+#:endif
+
+    call usr_b0_field(x, b)
+    call usr_j0_field(x, j0)
+    call usr_equilibrium(x, rho0, p0)
+    jxb(1) = j0(2)*b(3) - j0(3)*b(2)
+    jxb(2) = j0(3)*b(1) - j0(1)*b(3)
+    jxb(3) = j0(1)*b(2) - j0(2)*b(1)
+#:if GEOM == 'cylindrical'
+    ! (r, z, phi) is left-handed
+    jxb(1:3) = -jxb(1:3)
+#:endif
+
+    ref = tiny(1.0d0)
+    res = 0.0d0
+    do k = 1, 3
+       h     = 1.0d-2*dxc(k)
+       gradp = 0.0d0
+       do n = -2, 2
+          if (n == 0) cycle
+          do i = 1, ndim
+             xs(i) = x(i)
+             if (i == k) xs(i) = x(i) + n*h
+          end do
+          call usr_equilibrium(xs, rs, ps)
+          if (abs(n) == 1) wgt = n*8.0d0/12.0d0
+          if (abs(n) == 2) wgt = -0.5d0*n/12.0d0
+          gradp = gradp + wgt*ps/(h*scl(k))
+       end do
+       grav = 0.0d0
+#:if defined('GRAVITY')
+       grav = rho0*gravity_field(w, x, k)
+#:endif
+       res = max(res, abs(-gradp + grav + jxb(k)))
+       ref = max(ref, abs(gradp), abs(grav), abs(jxb(k)), 1.0d-6*p0/abs(dxc(k)*scl(k)))
+    end do
+    err_f = res/ref
+
+  end subroutine equi_split_error
+#:endif
 #:endif
 
   !> allocate memory to physical state of igrid node

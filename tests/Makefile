@@ -39,7 +39,8 @@ MHD_BASIC := mhd/Orszag-Tang_3D mhd/cylindrical_pole
 MHD_EXTENDED := mhd/blast_wave_Cartesian_3D mhd/BrioWu mhd/spherical mhd/cylindrical \
                 mhd/spherical_pole mhd/log_spherical mhd/log_cylindrical \
                 mhd/alfven_flow mhd/b0_split \
-                mhd/b0_split_cylindrical mhd/b0_split_spherical
+                mhd/b0_split_cylindrical mhd/b0_split_spherical \
+                mhd/equi_split mhd/equi_split_cylindrical mhd/equi_split_spherical
 SRMHD_BASIC := srmhd/shock_tube srmhd/spherical_pole
 SRMHD_EXTENDED := srmhd/CPA srmhd/spherical srmhd/cylindrical \
                   srmhd/cylindrical_pole srmhd/log_spherical srmhd/log_cylindrical \

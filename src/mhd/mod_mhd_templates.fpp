@@ -9,10 +9,20 @@
 #:set N_TRACER_ = 0
 #:endif
 
+#! Density and pressure of a primitive state: with mhd_equi_split the state
+#! holds the deviations from rho0 and p0, which sit in its extra slots
+#:if defined('EQUISPLIT')
+#:set RHO = lambda u: '(' + u + '(iw_rho)+' + u + '(rho0_))'
+#:set PTH = lambda u: '(' + u + '(iw_e)+' + u + '(p0_))'
+#:else
+#:set RHO = lambda u: u + '(iw_rho)'
+#:set PTH = lambda u: u + '(iw_e)'
+#:endif
+
 #:def phys_vars()
 
   integer, parameter :: dp = kind(0.0d0)
-  integer, parameter, public              :: nw_phys=2+2*ndim+1+${N_TRACER_}$#{if defined('B0SPLIT')}#+6#{endif}# &
+  integer, parameter, public              :: nw_phys=2+2*ndim+1+${N_TRACER_}$#{if defined('EQUISPLIT')}#+8#{elif defined('B0SPLIT')}#+6#{endif}# &
 #:if defined('HYPERTC_ANISO')
     + ndim
 #:elif defined('HYPERTC')
@@ -35,6 +45,10 @@
   !> flux variables: filled in alloc_node, interpolated to the faces in
   !> muscl_reconstruct_prim
   integer, parameter, public              :: b0_=nw_flux+1, j0_=nw_flux+4
+#:endif
+#:if defined('EQUISPLIT')
+  !> Slots of the static rho0 and p0, next to B0 and J0
+  integer, parameter, public              :: rho0_=nw_flux+7, p0_=nw_flux+8
 #:endif
 
   !> Number of leading variables the MUSCL reconstruction limits (1:nw_recon).
@@ -119,6 +133,9 @@
 
   !> split B = B0(x) + B1, with B0 from usr_b0_field and J0 = curl B0 from usr_j0_field; the grid holds B1 and e - B0^2/2 - B0.B1
   logical, public                         :: mhd_b0_split = .false.
+
+  !> split rho = rho0(x) + rho1 and p = p0(x) + p1 as well, with rho0 and p0 from usr_equilibrium, in force balance with B0 and gravity; the grid holds rho1 and e1 - p0/(gamma-1)
+  logical, public                         :: mhd_equi_split = .false.
 
   !> sig_par = tc_kappa_par (constant, no T^2.5); takes precedence over tc_kappa0_par when > 0
   double precision, public                :: tc_kappa_par = -1.0d0
@@ -212,7 +229,7 @@
       mhd_hyperbolic_thermal_conduction_anisotropic, &
       tc_kappa_par, tc_kappa_perp, &
       H_ion_fr, He_ion_fr, He_ion_fr2, &
-      mhd_energy_only, mhd_b0_split, &
+      mhd_energy_only, mhd_b0_split, mhd_equi_split, &
       mhd_small_pressure, mhd_small_density
 
     do n = 1, size(files)
@@ -429,6 +446,10 @@
     do idir = 1, 3
        idum = var_set_extravar('j0', 'j0', idir)
     end do
+#:if defined('EQUISPLIT')
+    idum = var_set_extravar('rho0', 'rho0')
+    idum = var_set_extravar('p0', 'p0')
+#:endif
     if (nw /= nw_phys) call mpistop("phys_init: B0 and J0 are not behind the flux variables")
 #:endif
 
@@ -542,6 +563,9 @@ subroutine addsource_local(qdt, dtfactor, qtC, wCT, wCTprim, qt, wnew, x, dr, &
      !---------------------------------
 #:if defined('B0SPLIT')
      ! J0 x B0 replaces the B0 B0 stress; the energy gets -J0.(v x B)
+#:if defined('EQUISPLIT')
+     ! (J0 x B0 balances -grad p0 + rho0 g, so none of the three appears)
+#:endif
      b0(1:3) = wCTprim(b0_:b0_+2)
      j0(1:3) = wCTprim(j0_:j0_+2)
      bt(1:3) = wCTprim(iw_mag(1:3)) + b0(1:3)
@@ -552,9 +576,11 @@ subroutine addsource_local(qdt, dtfactor, qtC, wCT, wCTprim, qt, wnew, x, dr, &
      ! (r, z, phi) is left-handed: index cross products are minus the vector ones
      j0(1:3) = -j0(1:3)
 #:endif
+#:if not defined('EQUISPLIT')
      wnew(iw_mom(1)) = wnew(iw_mom(1)) + qdt*(j0(2)*b0(3) - j0(3)*b0(2))
      wnew(iw_mom(2)) = wnew(iw_mom(2)) + qdt*(j0(3)*b0(1) - j0(1)*b0(3))
      wnew(iw_mom(3)) = wnew(iw_mom(3)) + qdt*(j0(1)*b0(2) - j0(2)*b0(1))
+#:endif
      wnew(iw_e) = wnew(iw_e) - qdt*(j0(1)*vxb(1) + j0(2)*vxb(2) + j0(3)*vxb(3))
 #:endif
 
@@ -1064,7 +1090,7 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
   real(dp)                 :: b0(3), b1(3), v(3), b0b1
 #:endif
 
-  rho   = wprim(iw_rho)
+  rho   = ${RHO('wprim')}$
   ptot  = wprim(iw_e) + 0.5_dp * (wprim(iw_mag(1))**2 + wprim(iw_mag(2))**2 + &
      wprim(iw_mag(3))**2)
   inv_r = 0.5_dp * dAdV(1)   ! <1/r>
@@ -1155,7 +1181,7 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
   real(dp)                 :: b0(3), b1(3), b0b1
 #:endif
 
-  rho   = wprim(iw_rho)
+  rho   = ${RHO('wprim')}$
   ptot  = wprim(iw_e) + 0.5_dp * (wprim(iw_mag(1))**2 + wprim(iw_mag(2))**2 + &
      wprim(iw_mag(3))**2)
   inv_r = dAdV(1)   ! <1/r>
@@ -1199,11 +1225,11 @@ end subroutine addsource_geometry
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
 
-    u(iw_mom(1))=u(iw_mom(1))/u(iw_rho)
-    u(iw_mom(2))=u(iw_mom(2))/u(iw_rho)
-    u(iw_mom(3))=u(iw_mom(3))/u(iw_rho)
+    u(iw_mom(1))=u(iw_mom(1))/${RHO('u')}$
+    u(iw_mom(2))=u(iw_mom(2))/${RHO('u')}$
+    u(iw_mom(3))=u(iw_mom(3))/${RHO('u')}$
     u(iw_e)=gamma_1*(u(iw_e)-0.5_dp*&
-      (u(iw_rho)*(u(iw_mom(1))**2+u(iw_mom(2))**2+u(iw_mom(3))**2)+&
+      (${RHO('u')}$*(u(iw_mom(1))**2+u(iw_mom(2))**2+u(iw_mom(3))**2)+&
        u(iw_mag(1))**2+u(iw_mag(2))**2+u(iw_mag(3))**2))
 
   end subroutine to_primitive
@@ -1216,15 +1242,29 @@ end subroutine addsource_geometry
 
     ! Compute energy from pressure and kinetic energy
     u(iw_e)=u(iw_e)*inv_gamma_1+0.5_dp*&
-      (u(iw_rho)*(u(iw_mom(1))**2+u(iw_mom(2))**2+u(iw_mom(3))**2)+&
+      (${RHO('u')}$*(u(iw_mom(1))**2+u(iw_mom(2))**2+u(iw_mom(3))**2)+&
        u(iw_mag(1))**2+u(iw_mag(2))**2+u(iw_mag(3))**2)
     ! Compute momentum from density and velocity components
-    u(iw_mom(1))=u(iw_rho)*u(iw_mom(1))
-    u(iw_mom(2))=u(iw_rho)*u(iw_mom(2))
-    u(iw_mom(3))=u(iw_rho)*u(iw_mom(3))
+    u(iw_mom(1))=${RHO('u')}$*u(iw_mom(1))
+    u(iw_mom(2))=${RHO('u')}$*u(iw_mom(2))
+    u(iw_mom(3))=${RHO('u')}$*u(iw_mom(3))
 
   end subroutine to_conservative
 #:enddef
+
+#:if defined('EQUISPLIT')
+#:def add_equilibrium()
+  !> Turn a primitive state of deviations into the full density and pressure
+  pure subroutine add_equilibrium(u)
+    ${GPU_ROUTINE_SEQ()}$
+    real(dp), intent(inout) :: u(nw_phys)
+
+    u(iw_rho) = u(iw_rho) + u(rho0_)
+    u(iw_e)   = u(iw_e) + u(p0_)
+
+  end subroutine add_equilibrium
+#:enddef
+#:endif
 
 #:def fix_prim_state()
   !> Make a reconstructed primitive face state admissible before it is handed
@@ -1239,8 +1279,8 @@ end subroutine addsource_geometry
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
 
-    u(iw_rho) = max(u(iw_rho), mhd_small_density)
-    u(iw_e)   = max(u(iw_e),   mhd_small_pressure)
+    u(iw_rho) = max(u(iw_rho), mhd_small_density#{if defined('EQUISPLIT')}# - u(rho0_)#{endif}#)
+    u(iw_e)   = max(u(iw_e),   mhd_small_pressure#{if defined('EQUISPLIT')}# - u(p0_)#{endif}#)
 
   end subroutine fix_prim_state
 #:enddef
@@ -1276,7 +1316,8 @@ end subroutine addsource_geometry
 #:def get_flux()
 #:if defined('B0SPLIT')
   !> Flux of the split system for the field B0 + B1 (u holds B1 and B0); with
-  !> B0 = 0 it is the flux of the unsplit system.
+  !> B0 = 0 it is the flux of the unsplit system. With mhd_equi_split the
+  !> momentum flux holds p1 only, u holding rho1, p1, rho0 and p0.
   subroutine get_flux(u, xC, flux_dim, flux)
     use mod_global_parameters, only: cmax_global
 #:if defined('HYPERTC')
@@ -1312,14 +1353,14 @@ end subroutine addsource_geometry
 #:endif
 
     ! Density flux
-    flux(iw_rho)=u(iw_rho)*u(iw_mom(flux_dim))
+    flux(iw_rho)=${RHO('u')}$*u(iw_mom(flux_dim))
 
     ! Momentum flux with pressure term; the B0 B0 stress is the J0 x B0 source
-    flux(iw_mom(1))=u(iw_rho)*u(iw_mom(1))*u(iw_mom(flux_dim))-&
+    flux(iw_mom(1))=${RHO('u')}$*u(iw_mom(1))*u(iw_mom(flux_dim))-&
       bt(flux_dim)*u(iw_mag(1))-u(iw_mag(flux_dim))*b0(1)
-    flux(iw_mom(2))=u(iw_rho)*u(iw_mom(2))*u(iw_mom(flux_dim))-&
+    flux(iw_mom(2))=${RHO('u')}$*u(iw_mom(2))*u(iw_mom(flux_dim))-&
       bt(flux_dim)*u(iw_mag(2))-u(iw_mag(flux_dim))*b0(2)
-    flux(iw_mom(3))=u(iw_rho)*u(iw_mom(3))*u(iw_mom(flux_dim))-&
+    flux(iw_mom(3))=${RHO('u')}$*u(iw_mom(3))*u(iw_mom(flux_dim))-&
       bt(flux_dim)*u(iw_mag(3))-u(iw_mag(flux_dim))*b0(3)
     ptotal=u(iw_e)+u(iw_mag(1))*bt(1)+u(iw_mag(2))*bt(2)+u(iw_mag(3))*bt(3)-&
       0.5_dp*(u(iw_mag(1))**2+u(iw_mag(2))**2+u(iw_mag(3))**2)
@@ -1328,9 +1369,14 @@ end subroutine addsource_geometry
     ! Energy flux: v_n (e1 + ptotal) - B_n (v.B1), e1 = p/(gamma-1) + kinetic + B1^2/2
     ! (no psi term, as upstream: the cleaning of B1 exchanges heat with B1^2/2 only)
     flux(iw_e)=u(iw_mom(flux_dim))*(u(iw_e)*inv_gamma_1+0.5_dp*&
-      u(iw_rho)*(u(iw_mom(1))**2+u(iw_mom(2))**2+u(iw_mom(3))**2)+&
+      ${RHO('u')}$*(u(iw_mom(1))**2+u(iw_mom(2))**2+u(iw_mom(3))**2)+&
       ptotal+0.5_dp*(u(iw_mag(1))**2+u(iw_mag(2))**2+u(iw_mag(3))**2))-bt(flux_dim)*&
       (u(iw_mag(1))*u(iw_mom(1))+u(iw_mag(2))*u(iw_mom(2))+u(iw_mag(3))*u(iw_mom(3)))
+
+#:if defined('EQUISPLIT')
+    ! enthalpy flux of p0; e1 does not hold p0/(gamma-1), which is static
+    flux(iw_e)=flux(iw_e)+u(iw_mom(flux_dim))*u(p0_)*(inv_gamma_1+1.0_dp)
+#:endif
 
     ! Magnetic flux
     flux(iw_mag(1))=u(iw_mom(flux_dim))*bt(1)-bt(flux_dim)*u(iw_mom(1))
@@ -1459,8 +1505,8 @@ pure real(dp) function get_cmax(u, x, flux_dim) result(wC)
 #:if defined('B0SPLIT')
   bt(1:3) = bt(1:3) + u(b0_:b0_+2)
 #:endif
-  inv_rho=1.0_dp/u(iw_rho)
-  wC=mhd_gamma*u(iw_e)*inv_rho
+  inv_rho=1.0_dp/${RHO('u')}$
+  wC=mhd_gamma*${PTH('u')}$*inv_rho
   cfast2=(bt(1)**2+bt(2)**2+bt(3)**2)*inv_rho+wC
   b2=cfast2**2-4.0_dp*wC*bt(flux_dim)**2*inv_rho
   if(b2<0.d0) b2=0.d0
@@ -1475,7 +1521,7 @@ end function get_cmax
     real(dp), intent(in)  :: w(nw_phys)
     real(dp), intent(in)  :: x(1:ndim)
 
-    rho = w(iw_rho)
+    rho = ${RHO('w')}$
   end function get_rho
 #:enddef
 
@@ -1485,8 +1531,8 @@ pure real(dp) function get_pthermal(w, x) result(pth)
   real(dp), intent(in)  :: w(nw_phys)
   real(dp), intent(in)  :: x(1:ndim)
 
-  pth = gamma_1*(w(iw_e)-0.5_dp*sum(w(iw_mom(:))**2)/w(iw_rho) &
-       -0.5_dp*(w(iw_mag(1))**2+w(iw_mag(2))**2+w(iw_mag(3))**2))
+  pth = gamma_1*(w(iw_e)-0.5_dp*sum(w(iw_mom(:))**2)/${RHO('w')}$ &
+       -0.5_dp*(w(iw_mag(1))**2+w(iw_mag(2))**2+w(iw_mag(3))**2))#{if defined('EQUISPLIT')}# + w(p0_)#{endif}#
 end function get_pthermal
 #:enddef
 
@@ -1518,8 +1564,8 @@ subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
 #:endif
 
   ! Left state
-  inv_rho = 1.0_dp / uL(iw_rho)
-  cs2 = mhd_gamma * uL(iw_e) * inv_rho
+  inv_rho = 1.0_dp / ${RHO('uL')}$
+  cs2 = mhd_gamma * ${PTH('uL')}$ * inv_rho
   cA2 = (btL(1)**2 + btL(2)**2 + btL(3)**2) * inv_rho
   cAn2 = btL(flux_dim)**2 * inv_rho
   sum2 = cs2 + cA2
@@ -1527,8 +1573,8 @@ subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
   cfL = sqrt(0.5_dp * (sum2 + sqrt(discriminant)))
 
   ! Right state
-  inv_rho = 1.0_dp / uR(iw_rho)
-  cs2 = mhd_gamma * uR(iw_e) * inv_rho
+  inv_rho = 1.0_dp / ${RHO('uR')}$
+  cs2 = mhd_gamma * ${PTH('uR')}$ * inv_rho
   cA2 = (btR(1)**2 + btR(2)**2 + btR(3)**2) * inv_rho
   cAn2 = btR(flux_dim)**2 * inv_rho
   sum2 = cs2 + cA2
@@ -1724,6 +1770,12 @@ subroutine hllc_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
   utR(iw_mag(1:3)) = utR(iw_mag(1:3)) + b0(1:3)
   utL(b0_:b0_+2) = 0._dp
   utR(b0_:b0_+2) = 0._dp
+#:if defined('EQUISPLIT')
+  call add_equilibrium(utL)
+  call add_equilibrium(utR)
+  utL(rho0_:p0_) = 0._dp
+  utR(rho0_:p0_) = 0._dp
+#:endif
   call get_flux(utL, xC, flux_dim, ftl)
   call get_flux(utR, xC, flux_dim, ftr)
   ! psi cleans B1
@@ -1740,7 +1792,7 @@ subroutine hllc_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
      if (idir /= flux_dim) F(iw_e) = F(iw_e) - b0(idir)*F(iw_mag(idir))
      F(iw_mom(idir)) = F(iw_mom(idir)) + b0(flux_dim)*b0(idir)
   end do
-  F(iw_mom(flux_dim)) = F(iw_mom(flux_dim)) - 0.5_dp*(b0(1)**2 + b0(2)**2 + b0(3)**2)
+  F(iw_mom(flux_dim)) = F(iw_mom(flux_dim)) - 0.5_dp*(b0(1)**2 + b0(2)**2 + b0(3)**2)#{if defined('EQUISPLIT')}# - uL(p0_)#{endif}#
 
 end subroutine hllc_flux_b0
 #:endif
@@ -2009,6 +2061,12 @@ subroutine hlld_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
   utR(iw_mag(1:3)) = utR(iw_mag(1:3)) + b0(1:3)
   utL(b0_:b0_+2) = 0._dp
   utR(b0_:b0_+2) = 0._dp
+#:if defined('EQUISPLIT')
+  call add_equilibrium(utL)
+  call add_equilibrium(utR)
+  utL(rho0_:p0_) = 0._dp
+  utR(rho0_:p0_) = 0._dp
+#:endif
   call get_flux(utL, xC, flux_dim, ftl)
   call get_flux(utR, xC, flux_dim, ftr)
   ! psi cleans B1
@@ -2025,7 +2083,7 @@ subroutine hlld_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
      if (idir /= flux_dim) F(iw_e) = F(iw_e) - b0(idir)*F(iw_mag(idir))
      F(iw_mom(idir)) = F(iw_mom(idir)) + b0(flux_dim)*b0(idir)
   end do
-  F(iw_mom(flux_dim)) = F(iw_mom(flux_dim)) - 0.5_dp*(b0(1)**2 + b0(2)**2 + b0(3)**2)
+  F(iw_mom(flux_dim)) = F(iw_mom(flux_dim)) - 0.5_dp*(b0(1)**2 + b0(2)**2 + b0(3)**2)#{if defined('EQUISPLIT')}# - uL(p0_)#{endif}#
 
 end subroutine hlld_flux_b0
 #:endif

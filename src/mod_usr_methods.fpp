@@ -106,6 +106,17 @@ module mod_usr_methods
   ! created, and kept in the extra variables b01..b03, j01..j03. The three
   ! pointers below are the inherited host-side interface and are not called.
 
+  ! Equilibrium splitting (mhd_equi_split) needs a third one,
+  !
+  !   pure subroutine usr_equilibrium(x, rho0, p0)
+  !     GPU_ROUTINE_SEQ()
+  !     double precision, intent(in)  :: x(1:ndim)
+  !     double precision, intent(out) :: rho0, p0
+  !
+  ! with -grad p0 + rho0 g + J0 x B0 = 0, kept in the extra variables rho0, p0.
+  ! The pointer is set to it at start-up, for the host-side conversions.
+  procedure(equilibrium_at), pointer  :: usr_equilibrium_host => null()
+
   ! Set time-independent magnetic field for B0 splitting
   procedure(set_B0), pointer          :: usr_set_B0           => null()
   ! Set time-independent variables for equilibrium splitting, except for B0
@@ -161,6 +172,13 @@ module mod_usr_methods
 
     subroutine p_no_args()
     end subroutine p_no_args
+
+    !> Density and pressure of the split-off equilibrium at x
+    pure subroutine equilibrium_at(x, rho0, p0)
+      use mod_global_parameters, only: ndim
+      double precision, intent(in)  :: x(1:ndim)
+      double precision, intent(out) :: rho0, p0
+    end subroutine equilibrium_at
 
     !> Initialize one grid
     subroutine init_one_grid(ixImin1,ixImin2,ixImin3,ixImax1,ixImax2,ixImax3,&

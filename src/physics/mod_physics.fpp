@@ -150,6 +150,9 @@ contains
   subroutine phys_to_conserved(ixImin1,ixImin2,ixImin3,ixImax1,ixImax2,ixImax3,&
       ixOmin1,ixOmin2,ixOmin3,ixOmax1,ixOmax2,ixOmax3, w, x)
     use mod_global_parameters
+#:if defined('EQUISPLIT')
+    use mod_usr_methods, only: usr_equilibrium_host
+#:endif
     integer, intent(in)             :: ixImin1,ixImin2,ixImin3,ixImax1,ixImax2,&
        ixImax3, ixOmin1,ixOmin2,ixOmin3,ixOmax1,ixOmax2,ixOmax3
     double precision, intent(inout) :: w(ixImin1:ixImax1,ixImin2:ixImax2,&
@@ -162,6 +165,11 @@ contains
        do ix2=ixOmin2,ixOmax2
           do ix1=ixOmin1,ixOmax1
 
+#:if defined('EQUISPLIT')
+             ! evaluated here: the host copy of the extra slots need not be filled
+             call usr_equilibrium_host(x(ix1,ix2,ix3,1:ndim), &
+                  w(ix1,ix2,ix3,rho0_), w(ix1,ix2,ix3,p0_))
+#:endif
              call to_conservative(w(ix1,ix2,ix3,:))
 
           end do
@@ -174,6 +182,9 @@ contains
   subroutine phys_to_primitive(ixImin1,ixImin2,ixImin3,ixImax1,ixImax2,ixImax3,&
       ixOmin1,ixOmin2,ixOmin3,ixOmax1,ixOmax2,ixOmax3, w, x)
     use mod_global_parameters
+#:if defined('EQUISPLIT')
+    use mod_usr_methods, only: usr_equilibrium_host
+#:endif
     integer, intent(in)             :: ixImin1,ixImin2,ixImin3,ixImax1,ixImax2,&
        ixImax3, ixOmin1,ixOmin2,ixOmin3,ixOmax1,ixOmax2,ixOmax3
     double precision, intent(inout) :: w(ixImin1:ixImax1,ixImin2:ixImax2,&
@@ -186,6 +197,11 @@ contains
        do ix2=ixOmin2,ixOmax2
           do ix1=ixOmin1,ixOmax1
 
+#:if defined('EQUISPLIT')
+             ! evaluated here: the host copy of the extra slots need not be filled
+             call usr_equilibrium_host(x(ix1,ix2,ix3,1:ndim), &
+                  w(ix1,ix2,ix3,rho0_), w(ix1,ix2,ix3,p0_))
+#:endif
              call to_primitive(w(ix1,ix2,ix3,:))
 
           end do

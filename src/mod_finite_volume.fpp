@@ -32,6 +32,9 @@ contains
 @:get_aux()
 @:to_primitive()
 @:to_conservative()
+#:if defined('EQUISPLIT')
+@:add_equilibrium()
+#:endif
 @:fix_prim_state()
 @:modify_face_states()
 @:get_cmax()
@@ -391,6 +394,9 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
 #:if defined('SOURCE_LOCAL')
                    ! Add local source terms:
                    wprim        = uprim(1:nw_phys, ix1, ix2, ix3)
+#:if defined('EQUISPLIT')
+                   call add_equilibrium(wprim)
+#:endif
                    wCT          = bga%w(ix1, ix2, ix3, 1:nw_phys, n)
                    wnew         = bgb%w(ix1, ix2, ix3, 1:nw_phys, n)
                    call addsource_local(qdt*dble(idimsmax-idimsmin+1)/dble(ndim),&
@@ -427,6 +433,13 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
                    tmp1 = uprim(1:nw_phys, ix1-1:ix1+1, ix2, ix3)
                    tmp2 = uprim(1:nw_phys, ix1, ix2-1:ix2+1, ix3)
                    tmp3 = uprim(1:nw_phys, ix1, ix2, ix3-1:ix3+1)
+#:if defined('EQUISPLIT')
+  #:for t in ['tmp1', 'tmp2', 'tmp3']
+    #:for k in range(1, 4)
+                   call add_equilibrium(${t}$(1:nw_phys,${k}$))
+    #:endfor
+  #:endfor
+#:endif
                    xs1 = bgeo%x(ix1-1:ix1+1, ix2, ix3, 1:ndim, n)
                    xs2 = bgeo%x(ix1, ix2-1:ix2+1, ix3, 1:ndim, n)
                    xs3 = bgeo%x(ix1, ix2, ix3-1:ix3+1, 1:ndim, n)

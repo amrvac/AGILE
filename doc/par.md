@@ -1180,6 +1180,7 @@ equations of state.
   tc_kappa_perp= -1 | DOUBLE             ! > 0: constant perpendicular conductivity
   mhd_energy_only= F | T                 ! compile time: evolve the energy equation only
   mhd_b0_split= F | T                    ! compile time: split off a static field B0, see below
+  mhd_equi_split= F | T                  ! compile time: split off a static rho0 and p0 as well, see below
   He_abundance= 0.1 | DOUBLE from 0 to 1 ! He/H number ratio
   H_ion_fr= 1 | DOUBLE                   ! H+/(H+ + H)
   He_ion_fr= 1 | DOUBLE                  ! (He2+ + He+)/(He2+ + He+ + He)
@@ -1232,6 +1233,42 @@ and stops if `usr_j0_field` is not its curl, or if div **B0** is not zero, to
 1e-5 of the local field gradients. The step is 1 % of a cell, so the result
 does not depend on the resolution. The log line `B0 splitting: relative error`
 gives both numbers.
+
+### Equilibrium splitting {: #par_equisplit }
+`mhd_equi_split=.true.` (compile time, any geometry) also splits density and
+pressure, rho = rho0(x) + rho1 and p = p0(x) + p1, around a static equilibrium
+with -grad p0 + rho0 **g** + **J0** x **B0** = 0. It switches `mhd_b0_split`
+on, so the case supplies `usr_b0_field` and `usr_j0_field` (zero if there is
+no background field) and a third device routine:
+
+```fortran
+pure subroutine usr_equilibrium(x, rho0, p0)
+  ${GPU_ROUTINE_SEQ()}$
+  double precision, intent(in)  :: x(1:ndim)
+  double precision, intent(out) :: rho0, p0
+```
+
+The grid and the output hold rho1, the full momentum rho **v**, **B1** and
+e1 = p1/(gamma-1) + rho v^2/2 + B1^2/2, with the full rho in the kinetic
+energy; `rho0` and `p0` are saved next to them. `usr_init_one_grid` and the
+special boundaries must set these deviations. The three forces of the
+equilibrium are left out of the equations, so with rho1 = p1 = **B1** =
+**v** = 0 the gas stays at rest to round-off, whatever the resolution
+(`tests/mhd/equi_split`, `rest.par`).
+
+In `addsource_usr` the conserved state holds deviations, the primitive state
+the full rho and p. `usr_refine_grid` gets the deviations, with rho0, p0 and
+**B0** in the extra variables. As in MPI-AMRVAC, the Lohner criterion uses the
+total field and adds the energy of **B0**, but keeps rho1 and the gas energy
+of p1. `mhd_small_density` and `mhd_small_pressure` bound the
+full values.
+
+Cooling, heating and conduction act on the full state. Their balance in the
+equilibrium is not split off and holds to the discretisation error only.
+
+At start-up and restart the code also stops if the three forces do not cancel
+to 1e-5 of the largest one; the log line is `Equilibrium splitting: relative
+error`.
 
 ### Magnetic field divergence {: #par_divbfix }
 AGILE controls div **B** with GLM (Dedner et al. 2002): an extra variable
