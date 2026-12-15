@@ -398,6 +398,19 @@ level (`fix_conserve_at_step`).
   Legolas' p = n k T. `&ffhd_list` takes the same three fractions with the
   same b, so an ffhd twin of an mhd case shares its units.
 
+## MHD background field splitting (`mhd_b0_split`)
+
+Compile-time flag `B0SPLIT`, Cartesian only: the grid holds **B1** = **B** - **B0**
+and e1 = p/(gamma-1) + rho v^2/2 + B1^2/2; `usr_b0_field` and `usr_j0_field`
+in `mod_usr` give **B0** and its curl (see `doc/par.md`). Anything that needs
+the physical field must add **B0** to `iw_mag`. `hllc_flux_b0`/`hlld_flux_b0`
+solve in the total field and convert the flux, so the star solvers themselves
+are untouched. The energy flux has no `B0_n psi` term, as upstream: adding
+-B0_n psi makes a uniform-**B0** run equal the unsplit one to print precision
+under `hll` (checked on `mhd/hotplate`), without it they differ by the GLM
+heating. `flux_adaptive_diffusion` also differs, since its factor is per
+variable. Test: `tests/mhd/b0_split`.
+
 ## Scalar advection (`phys = 'rho'`)
 
 `src/rho/mod_rho_templates.fpp` solves d(rho)/dt + div(rho v) = 0 for a
