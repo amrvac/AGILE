@@ -1179,6 +1179,7 @@ equations of state.
   tc_kappa_par= -1 | DOUBLE              ! > 0: constant parallel conductivity
   tc_kappa_perp= -1 | DOUBLE             ! > 0: constant perpendicular conductivity
   mhd_energy_only= F | T                 ! compile time: evolve the energy equation only
+  mhd_b0_split= F | T                    ! compile time: split off a static field B0, see below
   He_abundance= 0.1 | DOUBLE from 0 to 1 ! He/H number ratio
   H_ion_fr= 1 | DOUBLE                   ! H+/(H+ + H)
   He_ion_fr= 1 | DOUBLE                  ! (He2+ + He+)/(He2+ + He+ + He)
@@ -1188,6 +1189,32 @@ equations of state.
   mhd_energy= T                          ! must stay T, see above
 /
 ```
+
+### Background field splitting {: #par_b0split }
+`mhd_b0_split=.true.` (compile time, Cartesian meshes) writes the field as
+**B** = **B0**(x) + **B1** with a static **B0**, and evolves **B1** and the
+energy without the **B0** part, e1 = p/(gamma-1) + rho v^2/2 + B1^2/2. The
+case supplies two device routines in `mod_usr`, called by name like
+`gravity_field`:
+
+```fortran
+pure subroutine usr_b0_field(x, b0)   ! B0 at the point x
+pure subroutine usr_j0_field(x, j0)   ! curl B0 at x
+  ${GPU_ROUTINE_SEQ()}$
+  double precision, intent(in)  :: x(1:ndim)
+  double precision, intent(out) :: b0(3)
+```
+
+They are evaluated on the fly at cell centres and face centres, so nothing
+is stored and **B0** needs no boundary condition. Fluxes, wave speeds and
+the conduction use the total field; the Lorentz force of **B0** on itself
+enters as the source **J0** x **B0**, and the energy gets
+-**J0**.(**v** x **B**). `w` and the output hold **B1** and e1, and
+`usr_init_one_grid` must set them. Resistivity and the GLM
+cleaning act on **B1** only, so `psi` heats the gas less than without the
+splitting; apart from that a uniform **B0** gives the same `hll` solution. A
+force-free **B0** with **B1** = 0 in uniform gas stays at rest to round-off
+(`tests/mhd/b0_split`, `rope.par`).
 
 ### Magnetic field divergence {: #par_divbfix }
 AGILE controls div **B** with GLM (Dedner et al. 2002): an extra variable

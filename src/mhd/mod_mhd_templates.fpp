@@ -110,6 +110,9 @@
   !> Freeze rho/v/B and evolve only the energy equation (compile-time MHD_ENERGY_ONLY flag)
   logical, public                         :: mhd_energy_only = .false.
 
+  !> split B = B0(x) + B1, with B0 from usr_b0_field and J0 = curl B0 from usr_j0_field; the grid holds B1 and e - B0^2/2 - B0.B1
+  logical, public                         :: mhd_b0_split = .false.
+
   !> sig_par = tc_kappa_par (constant, no T^2.5); takes precedence over tc_kappa0_par when > 0
   double precision, public                :: tc_kappa_par = -1.0d0
   ${GPU_DECLARE_COPYIN('tc_kappa_par')}$
@@ -202,7 +205,7 @@
       mhd_hyperbolic_thermal_conduction_anisotropic, &
       tc_kappa_par, tc_kappa_perp, &
       H_ion_fr, He_ion_fr, He_ion_fr2, &
-      mhd_energy_only, &
+      mhd_energy_only, mhd_b0_split, &
       mhd_small_pressure, mhd_small_density
 
     do n = 1, size(files)
@@ -214,6 +217,12 @@
     ${GPU_UPDATE_DEVICE('mhd_energy, mhd_gamma, mhd_glm_alpha, mhd_glm_extended, mhd_gravity, mhd_n_tracer, mhd_radiative_cooling, He_abundance, mhd_eta, mhd_source_usr, mhd_resistivity')}$
 #:if defined('EGLM') and defined('MHD_ENERGY_ONLY')
     call mpistop("mhd_glm_extended is not compatible with mhd_energy_only.")
+#:endif
+#:if defined('B0SPLIT') and defined('MHD_ENERGY_ONLY')
+    call mpistop("mhd_b0_split is not compatible with mhd_energy_only.")
+#:endif
+#:if defined('B0SPLIT') and GEOM != 'Cartesian'
+    call mpistop("mhd_b0_split is implemented for Cartesian meshes only.")
 #:endif
     if (mhd_eta_usr .and. mhd_eta <= 0.0d0) call mpistop(&
        "mhd_eta_usr needs mhd_eta > 0: the largest eta, used for the time step.")
@@ -499,6 +508,9 @@ subroutine addsource_local(qdt, dtfactor, qtC, wCT, wCTprim, qt, wnew, x, dr, &
 #:if defined('COOLING')
   use mod_radiative_cooling, only: rc_fl, radiative_cooling_add_source
 #:endif
+#:if defined('B0SPLIT')
+  use mod_usr, only: usr_b0_field, usr_j0_field
+#:endif
   use mod_global_parameters, only:cmax_global
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(in)     :: qdt, dtfactor, qtC, qt
@@ -509,11 +521,27 @@ subroutine addsource_local(qdt, dtfactor, qtC, wCT, wCTprim, qt, wnew, x, dr, &
   ! .. local ..
   integer                  :: idim
   real(dp)                 :: field
+#:if defined('B0SPLIT')
+  real(dp)                 :: b0(3), j0(3), bt(3), vxb(3)
+#:endif
 
   if (.not. qsourcesplit) then 
      !---------------------------------
      ! unsplit sources
      !---------------------------------
+#:if defined('B0SPLIT')
+     ! J0 x B0 replaces the B0 B0 stress; the energy gets -J0.(v x B)
+     call usr_b0_field(x, b0)
+     call usr_j0_field(x, j0)
+     bt(1:3) = wCTprim(iw_mag(1:3)) + b0(1:3)
+     vxb(1) = wCTprim(iw_mom(2))*bt(3) - wCTprim(iw_mom(3))*bt(2)
+     vxb(2) = wCTprim(iw_mom(3))*bt(1) - wCTprim(iw_mom(1))*bt(3)
+     vxb(3) = wCTprim(iw_mom(1))*bt(2) - wCTprim(iw_mom(2))*bt(1)
+     wnew(iw_mom(1)) = wnew(iw_mom(1)) + qdt*(j0(2)*b0(3) - j0(3)*b0(2))
+     wnew(iw_mom(2)) = wnew(iw_mom(2)) + qdt*(j0(3)*b0(1) - j0(1)*b0(3))
+     wnew(iw_mom(3)) = wnew(iw_mom(3)) + qdt*(j0(1)*b0(2) - j0(2)*b0(1))
+     wnew(iw_e) = wnew(iw_e) - qdt*(j0(1)*vxb(1) + j0(2)*vxb(2) + j0(3)*vxb(3))
+#:endif
 
 #:if defined('GRAVITY')
      do idim = 1, ndim
@@ -553,6 +581,9 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
 #:if defined('ETA_USR')
   use mod_usr, only: eta_usr
 #:endif
+#:if defined('B0SPLIT')
+  use mod_usr, only: usr_b0_field
+#:endif
   ${GPU_ROUTINE_SEQ()}$
 
   real(dp), intent(in)     :: qdt, dtfactor, qtC, qt
@@ -591,10 +622,17 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
     real(dp) :: q_sat, f_sat_par, f_sat_perp, tau_par, tau_perp
     real(dp) :: cf2_tc, cmax2_tc
     real(dp) :: Qpar_proj, Qperp_proj_k
+    real(dp) :: btc(3)
     integer  :: k_tc
+#:endif
+#:if defined('B0SPLIT')
+  real(dp)                 :: b0c(3)
 #:endif
 
   if (.not. qsourcesplit) then 
+#:if defined('B0SPLIT')
+     call usr_b0_field(x, b0c)
+#:endif
      !---------------------------------
      ! unsplit sources
      !---------------------------------
@@ -852,11 +890,19 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
 #:endif
      do idir = 1,3
         wnew(iw_e) = wnew(iw_e)-qdt*wCTprim1(iw_mag(idir),2)*gpsi(idir)
+#:if defined('B0SPLIT')
+        wnew(iw_mom(idir)) = wnew(iw_mom(idir))-qdt*(wCTprim1(iw_mag(idir),2)+b0c(idir))*divb
+#:else
         wnew(iw_mom(idir)) = wnew(iw_mom(idir))-qdt*wCTprim1(iw_mag(idir),2)*divb
+#:endif
      end do
 #:endif
 
 #:if defined('HYPERTC')
+    btc(1:3) = wCTprim1(iw_mag(1:3),2)
+#:if defined('B0SPLIT')
+    btc(1:3) = btc(1:3) + b0c(1:3)
+#:endif
     ! ---- 1. Local thermodynamic state ----
     Te_c  = wCTprim1(iw_e,2) / wCTprim1(iw_rho,2)
     rho_c = wCTprim1(iw_rho,2)
@@ -874,12 +920,12 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
     ! ---- 3. Field direction ----
     Bmag2 = 0.0d0
     do k_tc = 1, ndir
-      Bmag2 = Bmag2 + wCTprim1(iw_mag(k_tc),2)**2
+      Bmag2 = Bmag2 + btc(k_tc)**2
     end do
     Bmag       = sqrt(Bmag2)
     Bmag2_safe = max(Bmag2, smalldouble**2)
     do k_tc = 1, ndir
-      bhat(k_tc) = wCTprim1(iw_mag(k_tc),2) * Bmag / Bmag2_safe
+      bhat(k_tc) = btc(k_tc) * Bmag / Bmag2_safe
     end do
 
     ! ---- 4. Decompose gradT into parallel scalar + perpendicular vector ----
@@ -907,7 +953,7 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
     cmax2_tc = 0.0d0
     do k_tc = 1, ndim
       cmax2_tc = max(cmax2_tc, 0.5d0*(cf2_tc + sqrt(abs( &
-           cf2_tc**2 - 4.0d0*mhd_gamma*pth_c*wCTprim1(iw_mag(k_tc),2)**2/rho_c**2))))
+           cf2_tc**2 - 4.0d0*mhd_gamma*pth_c*btc(k_tc)**2/rho_c**2))))
     end do
     q_sat      = 1.5d0 * rho_c * (pth_c / rho_c)**1.5d0
     f_sat_par  = 1.0d0 / (1.0d0 + abs(sig_par  * bgradT       ) / q_sat)
@@ -934,8 +980,8 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
     Bmag2 = 0.0d0
     bgradT = 0.0d0
     do k_tc = 1, ndir
-      Bmag2  = Bmag2  + wCTprim1(iw_mag(k_tc),2)**2
-      bgradT = bgradT + wCTprim1(iw_mag(k_tc),2) * gradT(k_tc)
+      Bmag2  = Bmag2  + btc(k_tc)**2
+      bgradT = bgradT + btc(k_tc) * gradT(k_tc)
     end do
     Bmag       = sqrt(Bmag2)
     Bmag2_safe = max(Bmag2, smalldouble**2)
@@ -953,7 +999,7 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
     cmax2_tc = 0.0d0
     do k_tc = 1, ndim
       cmax2_tc = max(cmax2_tc, 0.5d0*(cf2_tc + sqrt(abs( &
-           cf2_tc**2 - 4.0d0*mhd_gamma*pth_c*wCTprim1(iw_mag(k_tc),2)**2/rho_c**2))))
+           cf2_tc**2 - 4.0d0*mhd_gamma*pth_c*btc(k_tc)**2/rho_c**2))))
     end do
     q_sat     = 1.5d0 * rho_c * (pth_c / rho_c)**1.5d0
     f_sat_par = 1.0d0 / (1.0d0 + abs(sig_par * bgradT) / q_sat)
@@ -1181,6 +1227,107 @@ end subroutine addsource_geometry
 #:enddef
 
 #:def get_flux()
+#:if defined('B0SPLIT')
+  subroutine get_flux(u, xC, flux_dim, flux)
+    use mod_usr, only: usr_b0_field
+    ${GPU_ROUTINE_SEQ()}$
+    real(dp), intent(in)  :: u(nw_phys)
+    real(dp), intent(in)  :: xC(1:ndim)
+    integer, intent(in)   :: flux_dim
+    real(dp), intent(out) :: flux(nw_flux)
+    real(dp)              :: b0(3)
+
+    call usr_b0_field(xC, b0)
+    call get_flux_b0(u, b0, flux_dim, flux)
+
+  end subroutine get_flux
+
+  !> Flux of the split system for the field B0 + B1 (u holds B1); b0 = 0
+  !> gives the flux of the unsplit system.
+  subroutine get_flux_b0(u, b0, flux_dim, flux)
+    use mod_global_parameters, only: cmax_global
+#:if defined('HYPERTC')
+    use mod_global_parameters, only: smalldouble
+#:endif
+    ${GPU_ROUTINE_SEQ()}$
+    real(dp), intent(in)  :: u(nw_phys)
+    real(dp), intent(in)  :: b0(3)
+    integer, intent(in)   :: flux_dim
+    real(dp), intent(out) :: flux(nw_flux)
+    real(dp)              :: ptotal, bt(3)
+#:if defined('HYPERTC') and not defined('HYPERTC_ANISO')
+    real(dp)              :: Bmag2_tc, Bmag_tc
+#:endif
+
+    bt(1:3) = u(iw_mag(1:3)) + b0(1:3)
+
+    ! Hyperbolic TC field geometry
+#:if defined('HYPERTC') and not defined('HYPERTC_ANISO')
+    Bmag2_tc = bt(1)**2 + bt(2)**2 + bt(3)**2
+    Bmag_tc  = sqrt(max(Bmag2_tc, smalldouble**2))
+#:endif
+
+#:if defined('MHD_ENERGY_ONLY')
+    flux = 0.0_dp
+#:if defined('HYPERTC_ANISO')
+    flux(iw_e) = u(iw_qvec(flux_dim))
+#:elif defined('HYPERTC')
+    flux(iw_e) = u(iw_q) * bt(flux_dim) / Bmag_tc
+#:endif
+    return
+#:endif
+
+    ! Density flux
+    flux(iw_rho)=u(iw_rho)*u(iw_mom(flux_dim))
+
+    ! Momentum flux with pressure term; the B0 B0 stress is the J0 x B0 source
+    flux(iw_mom(1))=u(iw_rho)*u(iw_mom(1))*u(iw_mom(flux_dim))-&
+      bt(flux_dim)*u(iw_mag(1))-u(iw_mag(flux_dim))*b0(1)
+    flux(iw_mom(2))=u(iw_rho)*u(iw_mom(2))*u(iw_mom(flux_dim))-&
+      bt(flux_dim)*u(iw_mag(2))-u(iw_mag(flux_dim))*b0(2)
+    flux(iw_mom(3))=u(iw_rho)*u(iw_mom(3))*u(iw_mom(flux_dim))-&
+      bt(flux_dim)*u(iw_mag(3))-u(iw_mag(flux_dim))*b0(3)
+    ptotal=u(iw_e)+u(iw_mag(1))*bt(1)+u(iw_mag(2))*bt(2)+u(iw_mag(3))*bt(3)-&
+      0.5_dp*(u(iw_mag(1))**2+u(iw_mag(2))**2+u(iw_mag(3))**2)
+    flux(iw_mom(flux_dim))=flux(iw_mom(flux_dim))+ptotal
+
+    ! Energy flux: v_n (e1 + ptotal) - B_n (v.B1), e1 = p/(gamma-1) + kinetic + B1^2/2
+    ! (no psi term, as upstream: the cleaning of B1 exchanges heat with B1^2/2 only)
+    flux(iw_e)=u(iw_mom(flux_dim))*(u(iw_e)*inv_gamma_1+0.5_dp*&
+      u(iw_rho)*(u(iw_mom(1))**2+u(iw_mom(2))**2+u(iw_mom(3))**2)+&
+      ptotal+0.5_dp*(u(iw_mag(1))**2+u(iw_mag(2))**2+u(iw_mag(3))**2))-bt(flux_dim)*&
+      (u(iw_mag(1))*u(iw_mom(1))+u(iw_mag(2))*u(iw_mom(2))+u(iw_mag(3))*u(iw_mom(3)))
+
+    ! Magnetic flux
+    flux(iw_mag(1))=u(iw_mom(flux_dim))*bt(1)-bt(flux_dim)*u(iw_mom(1))
+    flux(iw_mag(2))=u(iw_mom(flux_dim))*bt(2)-bt(flux_dim)*u(iw_mom(2))
+    flux(iw_mag(3))=u(iw_mom(flux_dim))*bt(3)-bt(flux_dim)*u(iw_mom(3))
+
+    ! GLM psi flux
+    flux(iw_mag(flux_dim))=u(psi_)
+      !f_i[psi]=Ch^2*b_{i} Eq. 24e and Eq. 38c Dedner et al 2002 JCP, 175, 645
+    flux(psi_)=cmax_global**2*u(iw_mag(flux_dim))
+
+    ! Tracer flux. Note that tracers stay conservative.
+#:if defined('N_TRACER')
+  #:for i in range(1, N_TRACER_+1)
+      flux(tracer(${i}$)) = u(tracer(${i}$)) * u(iw_mom(flux_dim))
+  #:endfor
+#:endif
+
+    ! Hyperbolic TC fluxes
+#:if defined('HYPERTC_ANISO')
+    flux(iw_e)       = flux(iw_e) + u(iw_qvec(flux_dim))
+    flux(iw_qvec(1)) = 0.0_dp
+    flux(iw_qvec(2)) = 0.0_dp
+    flux(iw_qvec(3)) = 0.0_dp
+#:elif defined('HYPERTC')
+    flux(iw_e) = flux(iw_e) + u(iw_q) * bt(flux_dim) / Bmag_tc
+    flux(iw_q) = 0.0_dp
+#:endif
+
+  end subroutine get_flux_b0
+#:else
   subroutine get_flux(u, xC, flux_dim, flux)
     use mod_global_parameters, only: cmax_global
 #:if defined('HYPERTC')
@@ -1260,23 +1407,35 @@ end subroutine addsource_geometry
 #:endif
 
   end subroutine get_flux
+#:endif
 #:enddef
 
 #:def get_cmax()
 !> Returns maximum local signal speed |v_n| + c_f (fast magnetosonic) from primitive state u in direction flux_dim;
 !> used in LLF/TVDLF flux estimation.
 pure real(dp) function get_cmax(u, x, flux_dim) result(wC)
+#:if defined('B0SPLIT')
+  use mod_usr, only: usr_b0_field
+#:endif
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(in)  :: u(nw_phys)
   real(dp), intent(in)  :: x(1:ndim)
   integer, intent(in)   :: flux_dim
 
-  real(dp) :: inv_rho, b2, cfast2
+  real(dp) :: inv_rho, b2, cfast2, bt(3)
+#:if defined('B0SPLIT')
+  real(dp) :: b0(3)
+#:endif
 
+  bt(1:3) = u(iw_mag(1:3))
+#:if defined('B0SPLIT')
+  call usr_b0_field(x, b0)
+  bt(1:3) = bt(1:3) + b0(1:3)
+#:endif
   inv_rho=1.0_dp/u(iw_rho)
   wC=mhd_gamma*u(iw_e)*inv_rho
-  cfast2=(u(iw_mag(1))**2+u(iw_mag(2))**2+u(iw_mag(3))**2)*inv_rho+wC
-  b2=cfast2**2-4.0_dp*wC*u(iw_mag(flux_dim))**2*inv_rho
+  cfast2=(bt(1)**2+bt(2)**2+bt(3)**2)*inv_rho+wC
+  b2=cfast2**2-4.0_dp*wC*bt(flux_dim)**2*inv_rho
   if(b2<0.d0) b2=0.d0
   wC=sqrt(0.5_dp*(cfast2+sqrt(b2)))+abs(u(iw_mom(flux_dim)))
 
@@ -1315,6 +1474,9 @@ end function get_Rfactor
 !> Davis (1988) min/max wave speed estimates wL = min(v_n - c_f), wR = max(v_n + c_f) (fast magnetosonic) over left/right states;
 !> used in HLL flux estimation.
 subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
+#:if defined('B0SPLIT')
+  use mod_usr, only: usr_b0_field
+#:endif
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(in)  :: uL(nw_phys), uR(nw_phys)
   real(dp), intent(in)  :: xC(ndim)
@@ -1322,12 +1484,24 @@ subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
   real(dp), intent(out) :: wL, wR
 
   real(dp) :: inv_rho, cs2, cA2, cAn2, sum2, discriminant, cfL, cfR
+  real(dp) :: btL(3), btR(3)
+#:if defined('B0SPLIT')
+  real(dp) :: b0(3)
+#:endif
+
+  btL(1:3) = uL(iw_mag(1:3))
+  btR(1:3) = uR(iw_mag(1:3))
+#:if defined('B0SPLIT')
+  call usr_b0_field(xC, b0)
+  btL(1:3) = btL(1:3) + b0(1:3)
+  btR(1:3) = btR(1:3) + b0(1:3)
+#:endif
 
   ! Left state
   inv_rho = 1.0_dp / uL(iw_rho)
   cs2 = mhd_gamma * uL(iw_e) * inv_rho
-  cA2 = (uL(iw_mag(1))**2 + uL(iw_mag(2))**2 + uL(iw_mag(3))**2) * inv_rho
-  cAn2 = uL(iw_mag(flux_dim))**2 * inv_rho
+  cA2 = (btL(1)**2 + btL(2)**2 + btL(3)**2) * inv_rho
+  cAn2 = btL(flux_dim)**2 * inv_rho
   sum2 = cs2 + cA2
   discriminant = max(sum2**2 - 4.0_dp*cs2*cAn2, 0.0_dp)
   cfL = sqrt(0.5_dp * (sum2 + sqrt(discriminant)))
@@ -1335,8 +1509,8 @@ subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
   ! Right state
   inv_rho = 1.0_dp / uR(iw_rho)
   cs2 = mhd_gamma * uR(iw_e) * inv_rho
-  cA2 = (uR(iw_mag(1))**2 + uR(iw_mag(2))**2 + uR(iw_mag(3))**2) * inv_rho
-  cAn2 = uR(iw_mag(flux_dim))**2 * inv_rho
+  cA2 = (btR(1)**2 + btR(2)**2 + btR(3)**2) * inv_rho
+  cAn2 = btR(flux_dim)**2 * inv_rho
   sum2 = cs2 + cA2
   discriminant = max(sum2**2 - 4.0_dp*cs2*cAn2, 0.0_dp)
   cfR = sqrt(0.5_dp * (sum2 + sqrt(discriminant)))
@@ -1502,6 +1676,54 @@ subroutine hllc_star_flux(uK, fK, sK, unK, s_star, whll, flux_dim, F)
   F = fK + sK*(ustar - uK(1:nw_flux))
 
 end subroutine hllc_star_flux
+
+#:if defined('B0SPLIT')
+!> hllc_flux for the split system: the Riemann problem is solved for the total
+!> field B0 + B1, then the flux is put in the split form of get_flux, exact
+!> because B0 is the same on both sides of the face:
+!> F(e1) = F(e) - B0_t.F(B_t), F(m_i) = F_tot(m_i) + B0_n B0_i - delta_in B0^2/2.
+!> uL/uR are primitive (B1) on entry and conservative (B1, e1) on exit.
+subroutine hllc_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
+  use mod_usr, only: usr_b0_field
+  use mod_global_parameters, only: cmax_global
+  ${GPU_ROUTINE_SEQ()}$
+  real(dp), intent(inout) :: uL(nw_phys), uR(nw_phys)
+  real(dp), intent(in)    :: xC(ndim)
+  real(dp), intent(in)    :: sL, sR
+  integer,  intent(in)    :: flux_dim
+  real(dp), intent(out)   :: F(nw_flux)
+  logical,  intent(out)   :: degenerate
+
+  real(dp) :: utL(nw_phys), utR(nw_phys), ftl(nw_flux), ftr(nw_flux)
+  real(dp) :: b0(3), zero(3)
+  integer  :: idir
+
+  call usr_b0_field(xC, b0)
+  zero = 0._dp
+  utL = uL
+  utR = uR
+  utL(iw_mag(1:3)) = utL(iw_mag(1:3)) + b0(1:3)
+  utR(iw_mag(1:3)) = utR(iw_mag(1:3)) + b0(1:3)
+  call get_flux_b0(utL, zero, flux_dim, ftl)
+  call get_flux_b0(utR, zero, flux_dim, ftr)
+  ! psi cleans B1
+  ftl(psi_) = cmax_global**2*uL(iw_mag(flux_dim))
+  ftr(psi_) = cmax_global**2*uR(iw_mag(flux_dim))
+
+  call hllc_flux(utL, utR, ftl, ftr, sL, sR, flux_dim, F, degenerate)
+
+  call to_conservative(uL)
+  call to_conservative(uR)
+  if (degenerate) return
+
+  do idir = 1, 3
+     if (idir /= flux_dim) F(iw_e) = F(iw_e) - b0(idir)*F(iw_mag(idir))
+     F(iw_mom(idir)) = F(iw_mom(idir)) + b0(flux_dim)*b0(idir)
+  end do
+  F(iw_mom(flux_dim)) = F(iw_mom(flux_dim)) - 0.5_dp*(b0(1)**2 + b0(2)**2 + b0(3)**2)
+
+end subroutine hllc_flux_b0
+#:endif
 #:enddef
 
 
@@ -1739,6 +1961,54 @@ subroutine hlld_double_star_state(usL, usR, side, bx, flux_dim, uss)
   uss(iw_e) = uss(iw_e) + side*sqK*(vdotb_s - vdotb_ss)*sgn
 
 end subroutine hlld_double_star_state
+
+#:if defined('B0SPLIT')
+!> hlld_flux for the split system: the Riemann problem is solved for the total
+!> field B0 + B1, then the flux is put in the split form of get_flux, exact
+!> because B0 is the same on both sides of the face:
+!> F(e1) = F(e) - B0_t.F(B_t), F(m_i) = F_tot(m_i) + B0_n B0_i - delta_in B0^2/2.
+!> uL/uR are primitive (B1) on entry and conservative (B1, e1) on exit.
+subroutine hlld_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
+  use mod_usr, only: usr_b0_field
+  use mod_global_parameters, only: cmax_global
+  ${GPU_ROUTINE_SEQ()}$
+  real(dp), intent(inout) :: uL(nw_phys), uR(nw_phys)
+  real(dp), intent(in)    :: xC(ndim)
+  real(dp), intent(in)    :: sL, sR
+  integer,  intent(in)    :: flux_dim
+  real(dp), intent(out)   :: F(nw_flux)
+  logical,  intent(out)   :: degenerate
+
+  real(dp) :: utL(nw_phys), utR(nw_phys), ftl(nw_flux), ftr(nw_flux)
+  real(dp) :: b0(3), zero(3)
+  integer  :: idir
+
+  call usr_b0_field(xC, b0)
+  zero = 0._dp
+  utL = uL
+  utR = uR
+  utL(iw_mag(1:3)) = utL(iw_mag(1:3)) + b0(1:3)
+  utR(iw_mag(1:3)) = utR(iw_mag(1:3)) + b0(1:3)
+  call get_flux_b0(utL, zero, flux_dim, ftl)
+  call get_flux_b0(utR, zero, flux_dim, ftr)
+  ! psi cleans B1
+  ftl(psi_) = cmax_global**2*uL(iw_mag(flux_dim))
+  ftr(psi_) = cmax_global**2*uR(iw_mag(flux_dim))
+
+  call hlld_flux(utL, utR, ftl, ftr, sL, sR, flux_dim, F, degenerate)
+
+  call to_conservative(uL)
+  call to_conservative(uR)
+  if (degenerate) return
+
+  do idir = 1, 3
+     if (idir /= flux_dim) F(iw_e) = F(iw_e) - b0(idir)*F(iw_mag(idir))
+     F(iw_mom(idir)) = F(iw_mom(idir)) + b0(flux_dim)*b0(idir)
+  end do
+  F(iw_mom(flux_dim)) = F(iw_mom(flux_dim)) - 0.5_dp*(b0(1)**2 + b0(2)**2 + b0(3)**2)
+
+end subroutine hlld_flux_b0
+#:endif
 #:enddef
 
 

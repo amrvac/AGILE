@@ -737,7 +737,11 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
     wmax = max(abs(sL), abs(sR))
 
     ! converts uL/uR to conservative
+#:if defined('B0SPLIT')
+    call ${solver}$_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
+#:else
     call ${solver}$_flux(uL, uR, flux_l, flux_r, sL, sR, flux_dim, F, degenerate)
+#:endif
 
     if (degenerate) then
       F = 0.5_dp * ((flux_l + flux_r) - wmax * (uR(1:nw_flux) - uL(1:nw_flux)))

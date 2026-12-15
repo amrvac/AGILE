@@ -94,6 +94,17 @@ module mod_usr_methods
   ! (r,z,phi)), and the case must return it already normalised - the filler
   ! writes it verbatim.
 
+  ! B0 splitting (mhd_b0_split): two by-name device routines in mod_usr,
+  !
+  !   pure subroutine usr_b0_field(x, b0)   ! B0 at x
+  !   pure subroutine usr_j0_field(x, j0)   ! curl B0 at x
+  !     GPU_ROUTINE_SEQ()
+  !     double precision, intent(in)  :: x(1:ndim)
+  !     double precision, intent(out) :: b0(3)
+  !
+  ! evaluated wherever the field is needed, so nothing is stored. The three
+  ! pointers below are the inherited host-side interface and are not called.
+
   ! Set time-independent magnetic field for B0 splitting
   procedure(set_B0), pointer          :: usr_set_B0           => null()
   ! Set time-independent variables for equilibrium splitting, except for B0
