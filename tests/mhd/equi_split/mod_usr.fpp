@@ -2,23 +2,14 @@
 #:include "mod_gpu_directives.fpp"
 #:endmute
 
-!> Splitting off a magnetohydrostatic atmosphere; shared by equi_split,
-!> equi_split_cylindrical, equi_split_spherical and equi_split_thermal.
+!> Magnetohydrostatic atmosphere along n, s = n.(x - xc), shared by equi_split*:
 !>
-!> The background is stratified along the oblique direction n, s = n.(x - xc),
-!> with gravity -grav n and a field that turns with height:
 !>   p = pa exp(-s/H),  B = ba exp(-s/2H) (cos(qs) e1 + sin(qs) e2),
-!>   rho = (pa + ba^2/2)/(grav H) exp(-s/H),
-!> so that grad p, rho g and J x B all matter.
-!> setup = 'blob': a gust of wind plus blobs of density, pressure and twisted
-!> field in it. rho0 and p0 are the fraction fsplit of the background and B0
-!> is sqrt(fsplit) of it, in balance for any fsplit, so every fsplit is the
-!> same problem; fsplit = 0 is the unsplit one.
-!> setup = 'rest': the background alone, which has to stay at rest.
-!> tvar > 0 makes g, and with it the temperature, vary as 1 + tvar sin(4 s);
-!> bturn = F replaces the field by a uniform one along n, so that the
-!> temperature varies along it.
-!> All fields are written in Cartesian components, J as their true curl.
+!>   rho = (pa + ba^2/2)/(|g| H) exp(-s/H),
+!>   g = -grav (1 + tvar sin(4s)) n; bturn = F: uniform B along n instead
+!> setup = 'blob': gust and blobs of density, pressure and field
+!> setup = 'rest': background alone, must stay at rest
+!> fsplit: fraction of rho0, p0 and B0^2 that is split off
 module mod_usr
   use mod_agile
   use mod_physics
@@ -267,8 +258,7 @@ contains
     end do
   end subroutine specialbound_usr
 
-  !> At time_max: the mean squares of the full state, which do not depend on
-  !> fsplit up to the discretisation error; at rest, stop if the gas moved
+  !> At time_max: mean squares of the full state; at rest, stop if the gas moved
   subroutine final_state(iit, qt)
     use mod_comm_lib, only: mpistop
     integer, intent(in)          :: iit

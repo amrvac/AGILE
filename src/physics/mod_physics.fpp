@@ -166,7 +166,7 @@ contains
           do ix1=ixOmin1,ixOmax1
 
 #:if defined('EQUISPLIT')
-             ! evaluated here: the host copy of the extra slots need not be filled
+             ! the host copy of rho0_, p0_ may be unset
              call usr_equilibrium_host(x(ix1,ix2,ix3,1:ndim), &
                   w(ix1,ix2,ix3,rho0_), w(ix1,ix2,ix3,p0_))
 #:endif
@@ -198,7 +198,7 @@ contains
           do ix1=ixOmin1,ixOmax1
 
 #:if defined('EQUISPLIT')
-             ! evaluated here: the host copy of the extra slots need not be filled
+             ! the host copy of rho0_, p0_ may be unset
              call usr_equilibrium_host(x(ix1,ix2,ix3,1:ndim), &
                   w(ix1,ix2,ix3,rho0_), w(ix1,ix2,ix3,p0_))
 #:endif

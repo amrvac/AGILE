@@ -9,8 +9,7 @@
 #:set N_TRACER_ = 0
 #:endif
 
-#! Density and pressure of a primitive state: with mhd_equi_split the state
-#! holds the deviations from rho0 and p0, which sit in its extra slots
+#! Full density and pressure of a primitive state
 #:if defined('EQUISPLIT')
 #:set RHO = lambda u: '(' + u + '(iw_rho)+' + u + '(rho0_))'
 #:set PTH = lambda u: '(' + u + '(iw_e)+' + u + '(p0_))'
@@ -41,13 +40,11 @@
 #:endif
 
 #:if defined('B0SPLIT')
-  !> First slots of the static B0 and J0 = curl B0, extra variables behind the
-  !> flux variables: filled in alloc_node, interpolated to the faces in
-  !> muscl_reconstruct_prim
+  !> First slots of the static B0 and J0 = curl B0
   integer, parameter, public              :: b0_=nw_flux+1, j0_=nw_flux+4
 #:endif
 #:if defined('EQUISPLIT')
-  !> Slots of the static rho0 and p0, next to B0 and J0
+  !> Slots of the static rho0 and p0
   integer, parameter, public              :: rho0_=nw_flux+7, p0_=nw_flux+8
 #:endif
 
@@ -131,12 +128,12 @@
   !> Freeze rho/v/B and evolve only the energy equation (compile-time MHD_ENERGY_ONLY flag)
   logical, public                         :: mhd_energy_only = .false.
 
-  !> split B = B0(x) + B1, with B0 from usr_b0_field and J0 = curl B0 from usr_j0_field; the grid holds B1 and e - B0^2/2 - B0.B1
+  !> B = B0(x) + B1; the grid holds B1 and e - B0^2/2 - B0.B1
   logical, public                         :: mhd_b0_split = .false.
 
-  !> split rho = rho0(x) + rho1 and p = p0(x) + p1 as well, with rho0 and p0 from usr_equilibrium, in force balance with B0 and gravity; the grid holds rho1 and e1 - p0/(gamma-1)
+  !> rho = rho0(x) + rho1, p = p0(x) + p1; the grid holds rho1 and e1 - p0/(gamma-1)
   logical, public                         :: mhd_equi_split = .false.
-  !> Split off the cooling and conduction of the background as well (compile time)
+  !> Subtract the cooling and conduction of rho0, p0
   logical, public                         :: mhd_equi_thermal = .false.
 
   !> sig_par = tc_kappa_par (constant, no T^2.5); takes precedence over tc_kappa0_par when > 0
@@ -564,9 +561,9 @@ subroutine addsource_local(qdt, dtfactor, qtC, wCT, wCTprim, qt, wnew, x, dr, &
      ! unsplit sources
      !---------------------------------
 #:if defined('B0SPLIT')
-     ! J0 x B0 replaces the B0 B0 stress; the energy gets -J0.(v x B)
+     ! J0 x B0 - J0.(v x B)
 #:if defined('EQUISPLIT')
-     ! (J0 x B0 balances -grad p0 + rho0 g, so none of the three appears)
+     ! J0 x B0 cancels -grad p0 + rho0 g
 #:endif
      b0(1:3) = wCTprim(b0_:b0_+2)
      j0(1:3) = wCTprim(j0_:j0_+2)
@@ -575,7 +572,7 @@ subroutine addsource_local(qdt, dtfactor, qtC, wCT, wCTprim, qt, wnew, x, dr, &
      vxb(2) = wCTprim(iw_mom(3))*bt(1) - wCTprim(iw_mom(1))*bt(3)
      vxb(3) = wCTprim(iw_mom(1))*bt(2) - wCTprim(iw_mom(2))*bt(1)
 #:if GEOM == 'cylindrical'
-     ! (r, z, phi) is left-handed: index cross products are minus the vector ones
+     ! (r, z, phi) is left-handed
      j0(1:3) = -j0(1:3)
 #:endif
 #:if not defined('EQUISPLIT')
@@ -959,7 +956,7 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
     gradT(2) = (wCTprim2(iw_e,3)/wCTprim2(iw_rho,3) - wCTprim2(iw_e,1)/wCTprim2(iw_rho,1)) / (2.d0*dx(2))
     gradT(3) = (wCTprim3(iw_e,3)/wCTprim3(iw_rho,3) - wCTprim3(iw_e,1)/wCTprim3(iw_rho,1)) / (2.d0*dx(3))
 #:if defined('EQUITHERMAL')
-    ! background state; its conductive flux along the total field is subtracted below
+    ! background state
     Te_0  = wCTprim1(p0_,2) / wCTprim1(rho0_,2)
     q_sat0 = 1.5d0 * wCTprim1(rho0_,2) * Te_0**1.5d0
     gradT0(1) = (wCTprim1(p0_,3)/wCTprim1(rho0_,3) - wCTprim1(p0_,1)/wCTprim1(rho0_,1)) / (2.d0*dx(1))
@@ -1185,8 +1182,7 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
   wnew(iw_mag(3)) = wnew(iw_mag(3)) + qdt * source
 
 #:if defined('B0SPLIT')
-  ! The terms above hold B1 alone; add what B0 does to it. The B0 B0 terms are
-  ! in J0 x B0.
+  ! B0-B1 cross terms
   b0(1:3) = wprim(b0_:b0_+2)
   b1(1:3) = wprim(iw_mag(1:3))
   v(1:3)  = wprim(iw_mom(1:3))
@@ -1258,8 +1254,7 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
   wnew(iw_mag(3)) = wnew(iw_mag(3)) + qdt * source
 
 #:if defined('B0SPLIT')
-  ! The terms above hold B1 alone; add what B0 does to it. The B0 B0 terms are
-  ! in J0 x B0.
+  ! B0-B1 cross terms
   b0(1:3) = wprim(b0_:b0_+2)
   b1(1:3) = wprim(iw_mag(1:3))
   b0b1    = b0(1)*b1(1) + b0(2)*b1(2) + b0(3)*b1(3)
@@ -1307,7 +1302,7 @@ end subroutine addsource_geometry
 
 #:if defined('EQUISPLIT')
 #:def add_equilibrium()
-  !> Turn a primitive state of deviations into the full density and pressure
+  !> Deviations to full density and pressure, primitive state
   pure subroutine add_equilibrium(u)
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
@@ -1368,9 +1363,7 @@ end subroutine addsource_geometry
 
 #:def get_flux()
 #:if defined('B0SPLIT')
-  !> Flux of the split system for the field B0 + B1 (u holds B1 and B0); with
-  !> B0 = 0 it is the flux of the unsplit system. With mhd_equi_split the
-  !> momentum flux holds p1 only, u holding rho1, p1, rho0 and p0.
+  !> Flux of the split system, for B1, rho1 and p1
   subroutine get_flux(u, xC, flux_dim, flux)
     use mod_global_parameters, only: cmax_global
 #:if defined('HYPERTC')
@@ -1408,7 +1401,7 @@ end subroutine addsource_geometry
     ! Density flux
     flux(iw_rho)=${RHO('u')}$*u(iw_mom(flux_dim))
 
-    ! Momentum flux with pressure term; the B0 B0 stress is the J0 x B0 source
+    ! Momentum flux with pressure term, without the B0 B0 stress
     flux(iw_mom(1))=${RHO('u')}$*u(iw_mom(1))*u(iw_mom(flux_dim))-&
       bt(flux_dim)*u(iw_mag(1))-u(iw_mag(flux_dim))*b0(1)
     flux(iw_mom(2))=${RHO('u')}$*u(iw_mom(2))*u(iw_mom(flux_dim))-&
@@ -1420,14 +1413,13 @@ end subroutine addsource_geometry
     flux(iw_mom(flux_dim))=flux(iw_mom(flux_dim))+ptotal
 
     ! Energy flux: v_n (e1 + ptotal) - B_n (v.B1), e1 = p/(gamma-1) + kinetic + B1^2/2
-    ! (no psi term, as upstream: the cleaning of B1 exchanges heat with B1^2/2 only)
     flux(iw_e)=u(iw_mom(flux_dim))*(u(iw_e)*inv_gamma_1+0.5_dp*&
       ${RHO('u')}$*(u(iw_mom(1))**2+u(iw_mom(2))**2+u(iw_mom(3))**2)+&
       ptotal+0.5_dp*(u(iw_mag(1))**2+u(iw_mag(2))**2+u(iw_mag(3))**2))-bt(flux_dim)*&
       (u(iw_mag(1))*u(iw_mom(1))+u(iw_mag(2))*u(iw_mom(2))+u(iw_mag(3))*u(iw_mom(3)))
 
 #:if defined('EQUISPLIT')
-    ! enthalpy flux of p0; e1 does not hold p0/(gamma-1), which is static
+    ! enthalpy flux of p0
     flux(iw_e)=flux(iw_e)+u(iw_mom(flux_dim))*u(p0_)*(inv_gamma_1+1.0_dp)
 #:endif
 
@@ -1797,11 +1789,9 @@ subroutine hllc_star_flux(uK, fK, sK, unK, s_star, whll, flux_dim, F)
 end subroutine hllc_star_flux
 
 #:if defined('B0SPLIT')
-!> hllc_flux for the split system: the Riemann problem is solved for the total
-!> field B0 + B1, then the flux is put in the split form of get_flux, exact
-!> because B0 is the same on both sides of the face:
+!> hllc_flux in the total field, converted to the split form:
 !> F(e1) = F(e) - B0_t.F(B_t), F(m_i) = F_tot(m_i) + B0_n B0_i - delta_in B0^2/2.
-!> uL/uR are primitive (B1) on entry and conservative (B1, e1) on exit.
+!> uL/uR are primitive on entry and conservative on exit.
 subroutine hllc_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
   use mod_global_parameters, only: cmax_global
   ${GPU_ROUTINE_SEQ()}$
@@ -1831,7 +1821,6 @@ subroutine hllc_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
 #:endif
   call get_flux(utL, xC, flux_dim, ftl)
   call get_flux(utR, xC, flux_dim, ftr)
-  ! psi cleans B1
   ftl(psi_) = cmax_global**2*uL(iw_mag(flux_dim))
   ftr(psi_) = cmax_global**2*uR(iw_mag(flux_dim))
 
@@ -2088,11 +2077,9 @@ subroutine hlld_double_star_state(usL, usR, side, bx, flux_dim, uss)
 end subroutine hlld_double_star_state
 
 #:if defined('B0SPLIT')
-!> hlld_flux for the split system: the Riemann problem is solved for the total
-!> field B0 + B1, then the flux is put in the split form of get_flux, exact
-!> because B0 is the same on both sides of the face:
+!> hlld_flux in the total field, converted to the split form:
 !> F(e1) = F(e) - B0_t.F(B_t), F(m_i) = F_tot(m_i) + B0_n B0_i - delta_in B0^2/2.
-!> uL/uR are primitive (B1) on entry and conservative (B1, e1) on exit.
+!> uL/uR are primitive on entry and conservative on exit.
 subroutine hlld_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
   use mod_global_parameters, only: cmax_global
   ${GPU_ROUTINE_SEQ()}$
@@ -2122,7 +2109,6 @@ subroutine hlld_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
 #:endif
   call get_flux(utL, xC, flux_dim, ftl)
   call get_flux(utR, xC, flux_dim, ftr)
-  ! psi cleans B1
   ftl(psi_) = cmax_global**2*uL(iw_mag(flux_dim))
   ftr(psi_) = cmax_global**2*uR(iw_mag(flux_dim))
 

@@ -36,7 +36,7 @@ contains
   end subroutine errest
 
 #:if defined('B0SPLIT')
-#! As upstream, the criterion sees the total field and its energy
+#! Total field and its energy
 #:set EB0 = lambda i, k: 'bg(1)%w({0}, b0_+{1}, igrid)*(0.5d0*bg(1)%w({0}, b0_+{1}, igrid)+bg(1)%w({0}, iw_mag({2}), igrid))'.format(i, k, k+1)
 #:set WTOT = lambda i: '(bg(1)%w(' + i + ', iflag, igrid)+fbg*bg(1)%w(' + i + ', ibg, igrid)+febg*(' + '+'.join(EB0(i, k) for k in range(3)) + '))'
 #:else

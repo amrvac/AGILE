@@ -101,10 +101,6 @@ module mod_usr_methods
   !     GPU_ROUTINE_SEQ()
   !     double precision, intent(in)  :: x(1:ndim)
   !     double precision, intent(out) :: b0(3)
-  !
-  ! evaluated by fill_nwextra_device at every cell centre when a block is
-  ! created, and kept in the extra variables b01..b03, j01..j03. The three
-  ! pointers below are the inherited host-side interface and are not called.
 
   ! Equilibrium splitting (mhd_equi_split) needs a third one,
   !
@@ -113,8 +109,7 @@ module mod_usr_methods
   !     double precision, intent(in)  :: x(1:ndim)
   !     double precision, intent(out) :: rho0, p0
   !
-  ! with -grad p0 + rho0 g + J0 x B0 = 0, kept in the extra variables rho0, p0.
-  ! The pointer is set to it at start-up, for the host-side conversions.
+  ! with -grad p0 + rho0 g + J0 x B0 = 0
   procedure(equilibrium_at), pointer  :: usr_equilibrium_host => null()
 
   ! Set time-independent magnetic field for B0 splitting

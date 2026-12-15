@@ -616,9 +616,8 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
     end select
 
 #:if defined('B0SPLIT')
-    ! Static and smooth: fourth-order interpolation, (9(u2 + u3) - (u1 + u4))/16,
-    ! the same on both sides. Written with powers of two only, so that a fused
-    ! multiply-add cannot make the two flux layouts differ.
+    ! fourth order, (9(u2 + u3) - (u1 + u4))/16; powers of two only, so that a
+    ! fused multiply-add does not change the result
     do iw = nw_recon+1, nw_phys
       uL(iw) = 0.5_dp*((u(iw,2) + u(iw,3)) &
            + 0.125_dp*((u(iw,2) + u(iw,3)) - (u(iw,1) + u(iw,4))))

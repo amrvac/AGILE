@@ -1,11 +1,7 @@
 #:include "mod_gpu_directives.fpp"
 !> Tests of mhd_b0_split.
-!> setup = 'ot': Orszag-Tang vortex with part of the field carried as the
-!> split-off B0 = bsplit * B_OT(x) + buni, so any (bsplit, buni) is the same
-!> problem; (0, 0) reproduces tests/mhd/Orszag-Tang_3D.
-!> setup = 'rope': a Gold-Hoyle force-free flux rope along z as B0, in uniform
-!> gas with B1 = 0. It has to stay at rest to round-off; check_rest stops the
-!> run otherwise, because the log cannot see a velocity of 1e-6.
+!> setup = 'ot': Orszag-Tang vortex with B0 = bsplit*B_OT + buni
+!> setup = 'rope': force-free Gold-Hoyle rope as B0, B1 = 0; must stay at rest
 module mod_usr
   use mod_agile
   use mod_physics

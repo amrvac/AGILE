@@ -310,7 +310,7 @@ contains
           end do
        end do
 #:if defined('FILL_NWEXTRA_ANALYTIC')
-       ! static extras: the weights add up to one only to round-off
+       ! static: Runge-Kutta weights add up to one only to round-off
        ${GPU_LOOP_VECTOR("collapse(ndim+1)")}$
        do iw = nwgc+1, nw
           do ix3 = ixGlo3, ixGhi3

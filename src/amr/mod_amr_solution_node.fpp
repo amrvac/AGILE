@@ -719,9 +719,7 @@ contains
 #:endif
 
 #:if defined('B0SPLIT')
-  !> Stop unless usr_j0_field is the curl of usr_b0_field and div B0 = 0, at
-  !> every cell centre of the starting grid. Both are needed for J0 x B0 to be
-  !> the divergence of the B0 B0 stress.
+  !> Stop unless J0 = curl B0, div B0 = 0 and the background is in force balance
   subroutine check_b0_split()
     use mod_global_parameters
 #:if defined('EQUITHERMAL')
@@ -788,9 +786,7 @@ contains
 
   end subroutine check_b0_split
 
-  !> Errors of J0 = curl B0 and div B0 = 0 at x, relative to the size of the
-  !> field gradients. The derivatives are fourth-order differences of
-  !> usr_b0_field over 1 % of the cell size dxc, so they do not see the mesh.
+  !> Errors of J0 = curl B0 and div B0 = 0 at x, relative to the field gradients
   pure subroutine b0_split_error(x, dxc, err_j, err_div)
     use mod_global_parameters, only: ndim
     use mod_usr, only: usr_b0_field, usr_j0_field
@@ -815,14 +811,13 @@ contains
     call usr_j0_field(x, j0)
     bmag = sqrt(b(1)**2 + b(2)**2 + b(3)**2)
 
-    ! g(i,k): derivative of component i along direction k
+    ! g(i,k) = d(B_i)/dx_k
     gmag = 0.0d0
     ref  = 0.0d0
     do k = 1, 3
        h = 1.0d-2*dxc(k)
        g(1:3,k) = 0.0d0
-       ! xs is rebuilt for every point: nvfortran with -Minline gets a reused
-       ! xs wrong on the GPU
+       ! nvfortran -Minline miscompiles a reused xs on the GPU
        do n = -2, 2
           if (n == 0) cycle
           do i = 1, ndim
@@ -859,7 +854,7 @@ contains
     div     = g(1,1) + g(2,2) + g(3,3)
 #:endif
 
-    ! the second term covers the round-off of the differences in a uniform field
+    ! second term: round-off of the differences
     ref = max(gmag, abs(j0(1)), abs(j0(2)), abs(j0(3))) + 1.0d-6*ref + tiny(1.0d0)
     err_j   = max(abs(curl(1) - j0(1)), abs(curl(2) - j0(2)), abs(curl(3) - j0(3)))/ref
     err_div = abs(div)/ref
@@ -867,8 +862,7 @@ contains
   end subroutine b0_split_error
 
 #:if defined('EQUISPLIT')
-  !> Error of -grad p0 + rho0 g + J0 x B0 = 0 at x, relative to the largest of
-  !> the three forces; grad p0 is taken as in b0_split_error
+  !> Error of -grad p0 + rho0 g + J0 x B0 = 0 at x, relative to the largest force
   pure subroutine equi_split_error(x, dxc, err_f)
     use mod_global_parameters, only: ndim
     use mod_usr, only: usr_b0_field, usr_j0_field, usr_equilibrium

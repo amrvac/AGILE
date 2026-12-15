@@ -625,7 +625,7 @@ module mod_radiative_cooling
     end subroutine cool_exact
 
 #:if defined('EQUITHERMAL')
-    !> Give back the energy the background (rho0, p0) alone would lose in qdt
+    !> Add back the cooling of rho0, p0 alone
     subroutine add_cool_equi(qdt,wCT,wnew,x,fl)
       ${GPU_ROUTINE_SEQ()}$
       double precision, intent(in)    :: qdt, wCT(nw_phys), x(1:ndim)
