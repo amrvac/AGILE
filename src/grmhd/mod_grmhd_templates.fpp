@@ -1078,19 +1078,172 @@ end subroutine addsource_geometry
 #:elif GEOM=='custom'
 #:def addsource_geometry()
 subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
+  use mod_metric
   ${GPU_ROUTINE_SEQ()}$
 
   real(dp), intent(in)     :: qdt
   !> primitive variables (rho, spatial four-velocity, pressure, B, psi, mu,
   !> lfac) at the current stage
   real(dp), intent(in)     :: wprim(nw_phys)
-  !> cell-centre coordinates (r, z, phi); unused - every geometric factor
-  !> comes from dAdV, see the note above
+  !> cell-centre coordinates 
   real(dp), intent(in)     :: x(1:ndim)
   !> (upper minus lower face area) / cell volume, per direction
   real(dp), intent(in)     :: dAdV(1:ndim)
   real(dp), intent(inout)  :: wnew(nw_phys)
   ! .. local ..
+  real(dp)                 :: dalpha, dbeta 
+  real(dp)                 :: w_uu, w_ud, dgdk, g, dummy
+  integer                  :: i, j, k
+  real(dp)                 :: source_mom(3),  source_b(3), 
+  real(dp)                 :: source_e, source_phi
+  real(dp), dimension(3)   :: v_u, v_d, b_u, b_d
+  real(dp)                 :: s_d, s_u
+  real(dp)                 :: v_sqr, b_sqr, v_dot_b
+  real(dp)                 :: alpha, beta
+  real(dp)                 :: rho, mu, lfac, tau, p, small_b_sqr, p_tot, big_u
+  real(dp), dimension(3,3) :: gamma_inv
+  real(dp)                 :: tmp, stmp
+
+
+  rho = wprim(iw_rho)
+  
+  mu = wprim(mu_)
+
+  lfac = wprim(lfac_)
+
+  p = wprim(iw_e)
+
+  phi = wprim(phi_)
+
+  call get_gammainv_matrix(x, gamma_inv)
+
+  
+
+  
+
+  do i=1, 3
+
+    v_u(i) = w_prim(iw_mom(i)) / lfac
+
+    b_u(i) = wprim(iw_mag(i))
+
+  end do
+
+  call lower3_point(x, v_u, v_d)
+
+  call lower3_point(x, b_u, b_d)
+
+  v_dot_b = 0.0d0
+
+  b_sqr = 0.0d0
+
+  v_sqr = 0.0d0
+
+  do i=1, 3
+    v_dot_b = v_dot_b + v_u(i)*b_d(i)
+
+    b_sqr = b_sqr + b_u(i)*b_d(i)
+
+    v_sqr = v_sqr + v_u(i)*v_d(i)
+  end do
+
+
+  small_b_sqr = b_sqr/lfac**2 + v_dot_b**2
+
+  p_tot = p + 0.5d0*small_b_sqr
+
+
+  big_u = rho*lfac/mu - p + 0.5d0*(b_sqr*(1+v_sqr) - v_dot_b**2)
+ 
+
+
+  source_mom = 0.0d0
+  source_e   = 0.0d0
+  source_b   = 0.0d0
+  source_phi = 0.0d0
+
+  ! precompute terms for momenta
+  stmp = rho / mu * lfac + b_sqr
+
+  call get_alpha(x, alpha)
+  
+  do j=1,3
+    call get_beta(j,beta)
+
+    if (.not. dalphadj_is_zero(j)) then
+
+      call get_alpha(dummy, dalphadj=dalpha, jdir=j)
+
+      s_u = stmp * v_u(j) - v_dot_b * b_u(j)
+
+      source_mom(j) = source_mom(j) - big_u*dalpha
+
+      source_e = source_e  - s_u*dalpha
+
+      source_phi = source_phi - b_u(j)*dalpha
+    end if
+
+
+    do i=1,3
+      s_u = stmp * v_u(i) - v_dot_b * b_u(i)
+
+      if (.not. dbetaidj_is_zero(i,j)) then
+        call get_beta(i, dummy, dbetaidj=dbeta, jdir=j)
+
+        s_d = stmp * v_d(i) - v_dot_b * b_d(i)
+
+        w_ud = s_d*v_u(j) - b_u(j)*b_d(i)/lfac**2 - v_dot_b*v_d(i)
+
+        if (i==j) then
+          w_ud = w_ud + p_tot
+
+          source_phi = source_phi - phi*dbeta
+        end if 
+
+        source_e = source_e + w_ud*dbeta
+
+        source_mom(j) = source_mom(j) + s_d* dbeta
+
+        source_b(i) = source_b(i) - b_u(j)*dbeta
+
+      end if
+
+
+      do k=1,3
+        if (dgdk_is_zero(k,i,j)) cycle
+
+        call get_g_component(i, k, x, g, dgdk=dgdk, kdir=j)
+
+        w_uu = s_u*v_u(k) - b_u(i)*b_u(k)/lfac**2 &
+              - v_dot_b*v_u(i) + p_tot*gamma_inv(k,i)
+        
+        tmp =  0.5d0* w_uu*dgdk
+
+        source_e = source_e + tmp* beta 
+
+        source_mom(j) = source_mom(j) + tmp*alpha
+
+        source_phi = source_phi - 0.5d0*phi*gamma_inv(k,i)*beta*dgdk
+
+      end do
+    end do
+  end do
+
+  wnew(iw_e) =  wnew(iw_e) + qdt*source_e
+
+  do i=1,3
+    wnew(iw_mom(i)) =  wnew(iw_mom(i)) + qdt*source_mom(i)
+
+    wnew(iw_mag(i)) =  wnew(iw_mag(i)) + qdt*source_b(i)
+  end do
+  
+
+
+
+
+
+
+
 
 
 

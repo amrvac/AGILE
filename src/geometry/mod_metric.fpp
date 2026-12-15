@@ -8,7 +8,7 @@
 !=============================================================================
 !
 ! Metric and geometry for general covariant coordinates.
-! To use, set the 'typecoord' keyword to a string containting 'covariant'.  
+! For use with the GRMHD physics module 
 ! The metric is initialised by providing values for alpha, shift-beta and 
 ! the spatial part of the metric.
 ! 
@@ -29,11 +29,11 @@
 ! dynamical evolution.
 ! To do so, set init_from_g4 = .true. in your corresponding mod_coord_ file.
 ! 
-! In the rest of the code, the metric is available via the pointer myM
-! or via the geometry datastructure.
 ! 
-! For the definition of the datastructure see 'mod_physicaldata.t'.
-! 2014-03-23 by Oliver Porth
+! 
+! 
+! 
+! 
 ! 
 !=============================================================================
 module mod_metric
@@ -53,6 +53,7 @@ module mod_metric
   logical ,dimension(1:3,1:3) :: dbetaidj_is_zero !partial derivatives of shift 
   logical                         :: space_is_diagonal,&
       sqrtgamma_is_analytic
+   ${GPU_DECLARE_CREATE('g_is_zero, beta_is_zero, dgdk_is_zero, dalphadj_is_zero, dbetaidj_is_zero, space_is_diagonal')}$
 
 
 
@@ -127,7 +128,7 @@ contains
   !=============================================================================
   !> Full inverse spatial metric gamma^ij and, optionally, sqrt(gamma) at a
   !> point.
-  subroutine get_gammainv_matrix(x,ginv,sqrtgamma)
+  subroutine get_gammainv_matrix(x,ginv)
     ${GPU_ROUTINE_SEQ()}$
     double precision, intent(in)            :: x(3)
     double precision, intent(out)           :: ginv(3,3)
@@ -138,7 +139,6 @@ contains
 
     call get_gamma_matrix(x,g)
     call invert_sym3(g,ginv,det)
-    if (present(sqrtgamma)) sqrtgamma = sqrt(det)
 
   end subroutine get_gammainv_matrix
   !=============================================================================
@@ -215,14 +215,14 @@ contains
   !=============================================================================
 
   subroutine init_metric()
-    
+    use mod_global_parameters
     ! .. local ..
     integer                            :: i,j,k,inonzero
     double precision                   :: dummy
     double precision                   :: x(3)
     !-----------------------------------------------------------------------------
    
-    x=[0.0d0, 0.0d0, 0.0d0]
+    x=[xprobmin1, xprobmin2, xprobmin3]
 
     ! Initialize the auxiliary subroutines (better strategy):
     call init_coord()
@@ -242,6 +242,8 @@ contains
     ! Time component 00 cannot be zero:
     g_is_zero(0,0) = .false.
 
+   
+
     ! Contravariant shifts:
     inonzero = 0
     do i=1,3
@@ -249,6 +251,7 @@ contains
        if (.not.beta_is_zero(i)) inonzero = inonzero+1
     end do
     nnonzero_beta = inonzero
+    
 
     ! Time-space components elements of metric
     ! Check if lowering beta would still result in zero:
@@ -261,7 +264,7 @@ contains
        end do
        g_is_zero(i,0) = g_is_zero(0,i)
     end do
-       
+     ${GPU_UPDATE_DEVICE('g_is_zero')}$      
 
     ! Check if space is diagonal and set the flag
     ! also count the number of non-zero elements
@@ -275,6 +278,7 @@ contains
        end do
     end do
     nnonzero_metric = inonzero
+    ${GPU_UPDATE_DEVICE('space_is_diagonal')}$
     
     ! Derivatives of lapse:
     inonzero = 0
@@ -284,6 +288,7 @@ contains
        if (.not. dalphadj_is_zero(j)) inonzero = inonzero + 1
     end do
     nnonzero_dalphadj = inonzero
+    ${GPU_UPDATE_DEVICE('dalphadj_is_zero')}$
     
     ! Derivatives of shift:
     inonzero = 0
@@ -295,6 +300,7 @@ contains
        end do
     end do
     nnonzero_dbetaidj = inonzero
+    ${GPU_UPDATE_DEVICE('dbetaidj_is_zero')}$
     
     ! Derivatives of three-metric:
     inonzero = 0
@@ -308,72 +314,73 @@ contains
        end do
     end do
     nnonzero_dgdk = inonzero
+    ${GPU_UPDATE_DEVICE('dgdk_is_zero')}$
         
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 !!!!!! Done collecting information on spacetime !!!!!!
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-   !  if (mype==0) print*,'-----------------------------------------------------------------------------'
-   !  if (mype==0) write(*,*) 'Initialised Meta-info on metric:'
-   !  if (mype==0) print*,'-----------------------------------------'
-   !  if (mype==0) write(*,*) 'Using ', trim(coordinates), ' coordinates'
-   !  if (mype==0 .and. space_is_diagonal) write(*,*) 'Space is diagonal'
-   !  if (mype==0 .and. .not.space_is_diagonal) write(*,*) &
-   !     'Space is non-diagonal'
-   !  if (mype==0) write(*,*) 'Sqrt(gamma) is analytic:', &
-   !     sqrtgamma_is_analytic
+    if (mype==0) print*,'-----------------------------------------------------------------------------'
+    if (mype==0) write(*,*) 'Initialised Meta-info on metric:'
+    if (mype==0) print*,'-----------------------------------------'
+    if (mype==0) write(*,*) 'Using ', trim(coordinates), ' coordinates'
+    if (mype==0 .and. space_is_diagonal) write(*,*) 'Space is diagonal'
+    if (mype==0 .and. .not.space_is_diagonal) write(*,*) &
+       'Space is non-diagonal'
+    if (mype==0) write(*,*) 'Sqrt(gamma) is analytic:', &
+       sqrtgamma_is_analytic
    
-   !  ! print the shape of the metric to screen:
-   !  if (mype==0) then
-   !     print*,'-----------------------------------------'
-   !     write(*,*) 'These metric elements are zero:'
-   !     do i=0,3
-   !        write(*,*) g_is_zero(i,:)
-   !     end do
-   !     write(*,*) 'Number of non-zero elements:', nnonzero_metric
-   !  end if
+    ! print the shape of the metric to screen:
+    if (mype==0) then
+       print*,'-----------------------------------------'
+       write(*,*) 'These metric elements are zero:'
+       do i=0,3
+          write(*,*) g_is_zero(i,:)
+       end do
+       write(*,*) 'Number of non-zero elements:', nnonzero_metric
+    end if
     
-   !  ! print the shape of the contravariant shift to screen:
-   !  if (mype==0) then
-   !     print*,'-----------------------------------------'
-   !     write(*,*) 'These shift-components are zero:'
-   !     write(*,*) beta_is_zero(:)
-   !     write(*,*) 'Number of non-zero elements:', nnonzero_beta
-   !  end if
+    ! print the shape of the contravariant shift to screen:
+    if (mype==0) then
+       print*,'-----------------------------------------'
+       write(*,*) 'These shift-components are zero:'
+       write(*,*) beta_is_zero(:)
+       write(*,*) 'Number of non-zero elements:', nnonzero_beta
+    end if
 
-   !  ! print the shape of the metric derivatives to screen:
-   !  if (mype==0) then
-   !     print*,'-----------------------------------------'
-   !     write(*,*) 'These components of the metric derivative DgijDk are zero:'
-   !     do k=1,3
-   !     print*,'-----------'
-   !     write(*,*) 'k=',k
-   !        do i=1,3
-   !           write(*,*) dgdk_is_zero(i,:,k)
-   !        end do
-   !     end do
-   !     print*,'-----------'
-   !     write(*,*) 'Number of non-zero elements:', nnonzero_dgdk
-   !  end if
+    ! print the shape of the metric derivatives to screen:
+    if (mype==0) then
+       print*,'-----------------------------------------'
+       write(*,*) 'These components of the metric derivative DgijDk are zero:'
+       do k=1,3
+       print*,'-----------'
+       write(*,*) 'k=',k
+          do i=1,3
+             write(*,*) dgdk_is_zero(i,:,k)
+          end do
+       end do
+       print*,'-----------'
+       write(*,*) 'Number of non-zero elements:', nnonzero_dgdk
+    end if
 
-   !  ! print the shape of the shift derivatives:
-   !  if (mype==0) then
-   !     print*,'-----------------------------------------'
-   !     write(*,*) 'These elements of shift derivatives dbetaidj are zero:'
-   !     do i=1,3
-   !        write(*,*) dbetaidj_is_zero(i,:)
-   !     end do
-   !     write(*,*) 'Number of non-zero elements:', nnonzero_dbetaidj
-   !  end if
+    ! print the shape of the shift derivatives:
+    if (mype==0) then
+       print*,'-----------------------------------------'
+       write(*,*) 'These elements of shift derivatives dbetaidj are zero:'
+       do i=1,3
+          write(*,*) dbetaidj_is_zero(i,:)
+       end do
+       write(*,*) 'Number of non-zero elements:', nnonzero_dbetaidj
+    end if
 
-   !  if (mype==0) then
-   !     print*,'-----------------------------------------'
-   !     write(*,*) 'These elements of the lapse derivative dalphadj are zero:'
-   !     write(*,*) dalphadj_is_zero(:)
-   !     write(*,*) 'Number of non-zero elements:', nnonzero_dalphadj
-   !  end if
+    if (mype==0) then
+       print*,'-----------------------------------------'
+       write(*,*) 'These elements of the lapse derivative dalphadj are zero:'
+       write(*,*) dalphadj_is_zero(:)
+       write(*,*) 'Number of non-zero elements:', nnonzero_dalphadj
+    end if
 
-   !  if (mype==0) print*,'-----------------------------------------------------------------------------'
+    if (mype==0) print*,'-----------------------------------------------------------------------------'
     
   end subroutine init_metric
   !=============================================================================
