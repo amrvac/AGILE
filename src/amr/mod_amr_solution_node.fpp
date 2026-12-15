@@ -724,19 +724,23 @@ contains
   !> the divergence of the B0 B0 stress.
   subroutine check_b0_split()
     use mod_global_parameters
+#:if defined('EQUITHERMAL')
+    use mod_physics_vars, only: rho0_, p0_
+#:endif
 
     double precision, parameter :: tol = 1.0d-5
     integer          :: iigrid, igrid, ix1, ix2, ix3, idir
     double precision :: xloc(1:ndim), h(1:ndim), err_j, err_div, err_f
-    double precision :: ej_mype, ed_mype, ef_mype, err(3)
+    double precision :: ej_mype, ed_mype, ef_mype, et_mype, err(4)
 
     ej_mype = 0.0d0
     ed_mype = 0.0d0
     ef_mype = 0.0d0
-    ${GPU_PARALLEL_LOOP_GANG("private(igrid) reduction(max:ej_mype,ed_mype,ef_mype)")}$
+    et_mype = 0.0d0
+    ${GPU_PARALLEL_LOOP_GANG("private(igrid) reduction(max:ej_mype,ed_mype,ef_mype,et_mype)")}$
     do iigrid = 1, igridstail
        igrid = igrids(iigrid)
-       ${GPU_LOOP_VECTOR("collapse(3) reduction(max:ej_mype,ed_mype,ef_mype) private(xloc, h, idir, err_j, err_div, err_f)")}$
+       ${GPU_LOOP_VECTOR("collapse(3) reduction(max:ej_mype,ed_mype,ef_mype,et_mype) private(xloc, h, idir, err_j, err_div, err_f)")}$
        do ix3 = ixMlo3, ixMhi3
           do ix2 = ixMlo2, ixMhi2
              do ix1 = ixMlo1, ixMhi1
@@ -753,12 +757,16 @@ contains
                 call equi_split_error(xloc, h, err_f)
                 ef_mype = max(ef_mype, err_f)
 #:endif
+#:if defined('EQUITHERMAL')
+                if (min(bg(1)%w(ix1,ix2,ix3,rho0_,igrid), bg(1)%w(ix1,ix2,ix3,p0_,igrid)) <= 0.0d0) &
+                   et_mype = 1.0d0
+#:endif
              end do
           end do
        end do
     end do
 
-    call MPI_ALLREDUCE([ej_mype, ed_mype, ef_mype], err, 3, MPI_DOUBLE_PRECISION, MPI_MAX, &
+    call MPI_ALLREDUCE([ej_mype, ed_mype, ef_mype, et_mype], err, 4, MPI_DOUBLE_PRECISION, MPI_MAX, &
        icomm, ierrmpi)
 
     if (mype == 0) write(*,'(2(a,es9.2))') &
@@ -769,6 +777,13 @@ contains
     if (mype == 0) write(*,'(a,es9.2)') &
        ' Equilibrium splitting: relative error of -grad p0 + rho0 g + J0 x B0 = 0: ', err(3)
     if (err(3) > tol) call mpistop("mhd_equi_split: the equilibrium is not in force balance")
+#:endif
+#:if defined('EQUITHERMAL')
+    if (err(4) > 0.0d0) call mpistop("mhd_equi_thermal: rho0 and p0 must be positive")
+  #:if not defined('COOLING') and not defined('HYPERTC')
+    if (mype == 0) write(*,'(a)') &
+       ' WARNING: mhd_equi_thermal has no effect without cooling or conduction'
+  #:endif
 #:endif
 
   end subroutine check_b0_split

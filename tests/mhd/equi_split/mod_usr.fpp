@@ -3,7 +3,7 @@
 #:endmute
 
 !> Splitting off a magnetohydrostatic atmosphere; shared by equi_split,
-!> equi_split_cylindrical and equi_split_spherical.
+!> equi_split_cylindrical, equi_split_spherical and equi_split_thermal.
 !>
 !> The background is stratified along the oblique direction n, s = n.(x - xc),
 !> with gravity -grav n and a field that turns with height:
@@ -15,6 +15,9 @@
 !> is sqrt(fsplit) of it, in balance for any fsplit, so every fsplit is the
 !> same problem; fsplit = 0 is the unsplit one.
 !> setup = 'rest': the background alone, which has to stay at rest.
+!> tvar > 0 makes g, and with it the temperature, vary as 1 + tvar sin(4 s);
+!> bturn = F replaces the field by a uniform one along n, so that the
+!> temperature varies along it.
 !> All fields are written in Cartesian components, J as their true curl.
 module mod_usr
   use mod_agile
@@ -33,8 +36,9 @@ module mod_usr
   double precision  :: fsplit = 1.0d0
   double precision  :: rest_tol = 1.0d-11
   character(len=20) :: setup = 'blob'
-  logical           :: is_rest = .false.
-  ${GPU_DECLARE_CREATE('pa, ba, hscale, grav, qturn, blob_a, blob_w, blob_rho, blob_p, v_gust, xc, fsplit, is_rest')}$
+  logical           :: is_rest = .false., bturn = .true.
+  double precision  :: tvar = 0.0d0
+  ${GPU_DECLARE_CREATE('pa, ba, hscale, grav, qturn, blob_a, blob_w, blob_rho, blob_p, v_gust, xc, fsplit, is_rest, bturn, tvar')}$
 
 contains
 
@@ -42,7 +46,7 @@ contains
     use mod_comm_lib, only: mpistop
     integer :: n
 
-    namelist /usr_list/ setup, fsplit, xc, rest_tol
+    namelist /usr_list/ setup, fsplit, xc, rest_tol, tvar, bturn
 
     do n = 1, size(par_files)
        open(unitpar, file=trim(par_files(n)), status='old')
@@ -60,8 +64,13 @@ contains
     case default
        call mpistop("equi_split: setup is 'blob' or 'rest'")
     end select
-    ${GPU_UPDATE_DEVICE('pa, ba, hscale, grav, qturn, blob_a, blob_w, blob_rho, blob_p, v_gust, xc, fsplit, is_rest')}$
+    ${GPU_UPDATE_DEVICE('pa, ba, hscale, grav, qturn, blob_a, blob_w, blob_rho, blob_p, v_gust, xc, fsplit, is_rest, bturn, tvar')}$
 
+#:if defined('COOLING')
+    unit_length        = 1.0d9
+    unit_temperature   = 1.0d6
+    unit_numberdensity = 1.0d8
+#:endif
     call phys_activate()
   end subroutine usr_init
 
@@ -103,7 +112,8 @@ contains
           + nhat(3)*(xcart(3) - xc(3))
     es  = exp(-s/hscale)
     p   = pa*es
-    rho = (pa + 0.5d0*ba**2)/(grav*hscale)*es
+    rho = pa/(grav*(1.0d0 + tvar*sin(4.0d0*s))*hscale)*es
+    if (bturn) rho = rho*(pa + 0.5d0*ba**2)/pa
     c1  = ba*sqrt(es)*cos(qturn*s)
     c2  = ba*sqrt(es)*sin(qturn*s)
     d1  = -0.5d0*c1/hscale - qturn*c2
@@ -112,6 +122,10 @@ contains
        bc(i) = c1*e1(i) + c2*e2(i)
        ! J = n x dB/ds, with n x e1 = e2 and n x e2 = -e1
        jc(i) = d1*e2(i) - d2*e1(i)
+       if (.not. bturn) then
+          bc(i) = ba*nhat(i)
+          jc(i) = 0.0d0
+       end if
     end do
     do i = 1, 3
        b(i) = e(1,i)*bc(1) + e(2,i)*bc(2) + e(3,i)*bc(3)
@@ -155,10 +169,12 @@ contains
     real(dp), intent(in) :: wCT(nw_phys)
     real(dp), intent(in) :: x(1:ndim)
     integer, value, intent(in) :: idim
-    double precision     :: xcart(3), e(3,3)
+    double precision     :: xcart(3), e(3,3), s
 
     call cart_basis(x, xcart, e)
-    field = -grav*(e(1,idim)*nhat(1) + e(2,idim)*nhat(2) + e(3,idim)*nhat(3))
+    s = nhat(1)*(xcart(1) - xc(1)) + nhat(2)*(xcart(2) - xc(2)) &
+        + nhat(3)*(xcart(3) - xc(3))
+    field = -grav*(1.0d0 + tvar*sin(4.0d0*s))*(e(1,idim)*nhat(1) + e(2,idim)*nhat(2) + e(3,idim)*nhat(3))
   end function gravity_field
 
   !> Initial state at x as the grid holds it: deviations from the split part

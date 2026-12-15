@@ -543,6 +543,9 @@ module mod_radiative_cooling
       double precision, intent(in) :: x(1:ndim)
 
       call cool_exact(qdt,wCT,wCTprim,wnew,x,rc_fl)
+#:if defined('EQUITHERMAL')
+      call add_cool_equi(qdt,wCT,wnew,x,rc_fl)
+#:endif
       if( rc_fl%Tfix ) call floortemperature(qdt,wCT,wnew,x,rc_fl)
 
     end subroutine radiative_cooling_add_source
@@ -620,6 +623,22 @@ module mod_radiative_cooling
         wnew(iw_e) = wnew(iw_e)-de
       end if
     end subroutine cool_exact
+
+#:if defined('EQUITHERMAL')
+    !> Give back the energy the background (rho0, p0) alone would lose in qdt
+    subroutine add_cool_equi(qdt,wCT,wnew,x,fl)
+      ${GPU_ROUTINE_SEQ()}$
+      double precision, intent(in)    :: qdt, wCT(nw_phys), x(1:ndim)
+      double precision, intent(inout) :: wnew(nw_phys)
+      type(rc_fluid), intent(in) :: fl
+      double precision :: w0(nw_phys), coolrate
+
+      w0 = zero
+      w0(rho0_:p0_) = wCT(rho0_:p0_)
+      call getvar_cooling_exact(qdt,w0,w0,x,coolrate,fl)
+      wnew(iw_e) = wnew(iw_e)+qdt*coolrate
+    end subroutine add_cool_equi
+#:endif
 
     subroutine calc_l_extended (tpoint, lpoint,fl)
       ${GPU_ROUTINE_SEQ()}$

@@ -1181,6 +1181,7 @@ equations of state.
   mhd_energy_only= F | T                 ! compile time: evolve the energy equation only
   mhd_b0_split= F | T                    ! compile time: split off a static field B0, see below
   mhd_equi_split= F | T                  ! compile time: split off a static rho0 and p0 as well, see below
+  mhd_equi_thermal= F | T                ! compile time: split off the cooling and conduction of rho0, p0 as well
   He_abundance= 0.1 | DOUBLE from 0 to 1 ! He/H number ratio
   H_ion_fr= 1 | DOUBLE                   ! H+/(H+ + H)
   He_ion_fr= 1 | DOUBLE                  ! (He2+ + He+)/(He2+ + He+ + He)
@@ -1226,7 +1227,7 @@ J_z = (1/r) d(r B_phi)/dr - (1/r) dB_r/dphi and J_phi = dB_r/dz - dB_z/dr.
 Ghost cells beyond the axis or a pole have mirrored coordinates (negative r
 or theta), so the formulas must hold there too. Writing the field in
 Cartesian components and projecting it does that
-(`tests/mhd/b0_split_cylindrical`, `tests/mhd/b0_split_spherical`).
+(`tests/mhd/equi_split_cylindrical`, `tests/mhd/equi_split_spherical`).
 
 At start-up and restart the code differentiates `usr_b0_field` numerically
 and stops if `usr_j0_field` is not its curl, or if div **B0** is not zero, to
@@ -1263,8 +1264,14 @@ total field and adds the energy of **B0**, but keeps rho1 and the gas energy
 of p1. `mhd_small_density` and `mhd_small_pressure` bound the
 full values.
 
-Cooling, heating and conduction act on the full state. Their balance in the
-equilibrium is not split off and holds to the discretisation error only.
+Cooling, heating and conduction act on the full state, so their balance in the
+equilibrium holds to the discretisation error only. `mhd_equi_thermal=.true.`
+(compile time, switches `mhd_equi_split` on) splits that balance off too, as in
+MPI-AMRVAC: what rho0 and p0 alone would lose by cooling is given back, and
+`q` holds the conductive flux minus that of the background, taken along the
+current total field. This assumes a heating that balances the background at
+all times, so do not add that heating in `addsource_usr`, and start with
+`q` = 0 in the equilibrium. rho0 and p0 must be positive.
 
 At start-up and restart the code also stops if the three forces do not cancel
 to 1e-5 of the largest one; the log line is `Equilibrium splitting: relative

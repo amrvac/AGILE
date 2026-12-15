@@ -136,6 +136,8 @@
 
   !> split rho = rho0(x) + rho1 and p = p0(x) + p1 as well, with rho0 and p0 from usr_equilibrium, in force balance with B0 and gravity; the grid holds rho1 and e1 - p0/(gamma-1)
   logical, public                         :: mhd_equi_split = .false.
+  !> Split off the cooling and conduction of the background as well (compile time)
+  logical, public                         :: mhd_equi_thermal = .false.
 
   !> sig_par = tc_kappa_par (constant, no T^2.5); takes precedence over tc_kappa0_par when > 0
   double precision, public                :: tc_kappa_par = -1.0d0
@@ -229,7 +231,7 @@
       mhd_hyperbolic_thermal_conduction_anisotropic, &
       tc_kappa_par, tc_kappa_perp, &
       H_ion_fr, He_ion_fr, He_ion_fr2, &
-      mhd_energy_only, mhd_b0_split, mhd_equi_split, &
+      mhd_energy_only, mhd_b0_split, mhd_equi_split, mhd_equi_thermal, &
       mhd_small_pressure, mhd_small_density
 
     do n = 1, size(files)
@@ -660,7 +662,13 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
     real(dp) :: q_sat, f_sat_par, f_sat_perp, tau_par, tau_perp
     real(dp) :: cf2_tc, cmax2_tc
     real(dp) :: Qpar_proj, Qperp_proj_k
-    real(dp) :: btc(3)
+    real(dp) :: btc(3), Fpar
+#:if defined('HYPERTC_ANISO')
+    real(dp) :: Fperp(3)
+#:endif
+#:if defined('EQUITHERMAL')
+    real(dp) :: Te_0, gradT0(3), bgradT0, q_sat0, sig_par0#{if defined('HYPERTC_ANISO')}#, sig_perp0#{endif}#
+#:endif
     integer  :: k_tc
 #:endif
 #:if defined('B0SPLIT')
@@ -950,6 +958,14 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
     gradT(1) = (wCTprim1(iw_e,3)/wCTprim1(iw_rho,3) - wCTprim1(iw_e,1)/wCTprim1(iw_rho,1)) / (2.d0*dx(1))
     gradT(2) = (wCTprim2(iw_e,3)/wCTprim2(iw_rho,3) - wCTprim2(iw_e,1)/wCTprim2(iw_rho,1)) / (2.d0*dx(2))
     gradT(3) = (wCTprim3(iw_e,3)/wCTprim3(iw_rho,3) - wCTprim3(iw_e,1)/wCTprim3(iw_rho,1)) / (2.d0*dx(3))
+#:if defined('EQUITHERMAL')
+    ! background state; its conductive flux along the total field is subtracted below
+    Te_0  = wCTprim1(p0_,2) / wCTprim1(rho0_,2)
+    q_sat0 = 1.5d0 * wCTprim1(rho0_,2) * Te_0**1.5d0
+    gradT0(1) = (wCTprim1(p0_,3)/wCTprim1(rho0_,3) - wCTprim1(p0_,1)/wCTprim1(rho0_,1)) / (2.d0*dx(1))
+    gradT0(2) = (wCTprim2(p0_,3)/wCTprim2(rho0_,3) - wCTprim2(p0_,1)/wCTprim2(rho0_,1)) / (2.d0*dx(2))
+    gradT0(3) = (wCTprim3(p0_,3)/wCTprim3(rho0_,3) - wCTprim3(p0_,1)/wCTprim3(rho0_,1)) / (2.d0*dx(3))
+#:endif
 
     !---------------------------------
     ! Anisotropic TC code here
@@ -1002,12 +1018,39 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
     ! ---- 7. Decompose current q onto current field direction ----
     Qpar_proj = wCTprim1(q_(1),2)*bhat(1) + wCTprim1(q_(2),2)*bhat(2) + wCTprim1(q_(3),2)*bhat(3)
 
+    Fpar = f_sat_par*sig_par*bgradT
+    do k_tc = 1, ndir
+      Fperp(k_tc) = f_sat_perp*sig_perp*gradT_perp(k_tc)
+    end do
+#:if defined('EQUITHERMAL')
+    bgradT0 = bhat(1)*gradT0(1) + bhat(2)*gradT0(2) + bhat(3)*gradT0(3)
+    do k_tc = 1, ndir
+      gradT0(k_tc) = gradT0(k_tc) - bgradT0 * bhat(k_tc)
+    end do
+    gradTperp_mag = sqrt(gradT0(1)**2 + gradT0(2)**2 + gradT0(3)**2)
+    if (tc_kappa_par > 0.0d0) then
+      sig_par0 = tc_kappa_par
+    else
+      sig_par0 = tc_kappa0_par * Te_0**2.5d0
+    end if
+    if (tc_kappa_perp > 0.0d0) then
+      sig_perp0 = tc_kappa_perp
+    else
+      chi       = htc_Cchi * Bmag * Te_0**1.5d0 / wCTprim1(rho0_,2)
+      sig_perp0 = sig_par0 / (1.0d0 + chi**2)
+    end if
+    Fpar = Fpar - sig_par0*bgradT0 / (1.0d0 + abs(sig_par0*bgradT0)/q_sat0)
+    do k_tc = 1, ndir
+      Fperp(k_tc) = Fperp(k_tc) - sig_perp0*gradT0(k_tc) / (1.0d0 + abs(sig_perp0*gradTperp_mag)/q_sat0)
+    end do
+#:endif
+
     ! ---- 8. Relax parallel and perpendicular parts, each at its own rate ----
     do k_tc = 1, ndir
       Qperp_proj_k = wCTprim1(q_(k_tc),2) - Qpar_proj * bhat(k_tc)
       wnew(q_(k_tc)) = wnew(q_(k_tc)) &
-           - qdt*(f_sat_par *sig_par *bgradT + Qpar_proj)*bhat(k_tc)/tau_par  &
-           - qdt*(f_sat_perp*sig_perp*gradT_perp(k_tc) + Qperp_proj_k)/tau_perp
+           - qdt*(Fpar + Qpar_proj)*bhat(k_tc)/tau_par  &
+           - qdt*(Fperp(k_tc) + Qperp_proj_k)/tau_perp
     end do
 
     !---------------------------------
@@ -1044,7 +1087,17 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
     tau_par   = max(4.d0*dt, f_sat_par*sig_par*Te_c*courantpar**2*(mhd_gamma-1.0d0) / (pth_c*cmax2_tc))
 
     ! ---- 6. Relax scalar q_par towards saturated Spitzer target ----
-    wnew(iw_q) = wnew(iw_q) - qdt*(f_sat_par*sig_par*bgradT + wCTprim1(iw_q,2))/tau_par
+    Fpar = f_sat_par*sig_par*bgradT
+#:if defined('EQUITHERMAL')
+    bgradT0 = (btc(1)*gradT0(1) + btc(2)*gradT0(2) + btc(3)*gradT0(3)) * Bmag / Bmag2_safe
+    if (tc_kappa_par > 0.0d0) then
+      sig_par0 = tc_kappa_par
+    else
+      sig_par0 = tc_kappa0_par * Te_0**2.5d0
+    end if
+    Fpar = Fpar - sig_par0*bgradT0 / (1.0d0 + abs(sig_par0*bgradT0)/q_sat0)
+#:endif
+    wnew(iw_q) = wnew(iw_q) - qdt*(Fpar + wCTprim1(iw_q,2))/tau_par
 #:endif
 #:endif
 
