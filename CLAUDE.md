@@ -400,7 +400,7 @@ level (`fix_conserve_at_step`).
 
 ## MHD background field splitting (`mhd_b0_split`)
 
-Compile-time flag `B0SPLIT`, Cartesian only: the grid holds **B1** = **B** - **B0**
+Compile-time flag `B0SPLIT`: the grid holds **B1** = **B** - **B0**
 and e1 = p/(gamma-1) + rho v^2/2 + B1^2/2; `usr_b0_field` and `usr_j0_field`
 in `mod_usr` give **B0** and its curl (see `doc/par.md`). Anything that needs
 the physical field must add **B0** to `iw_mag`. **B0** and **J0** are static
@@ -415,7 +415,11 @@ are untouched. The energy flux has no `B0_n psi` term, as upstream: adding
 -B0_n psi makes a uniform-**B0** run equal the unsplit one to print precision
 under `hll` (checked on `mhd/hotplate`), without it they differ by the GLM
 heating. `flux_adaptive_diffusion` also differs, since its factor is per
-variable. Test: `tests/mhd/b0_split`.
+variable. On curvilinear meshes `addsource_geometry` adds the **B0**-**B1**
+cross terms only, the **B0** **B0** ones being in **J0** x **B0**, and
+`addsource_local` flips the sign of `j0` for the left-handed (r, z, phi); a
+force-free **B0** at rest does not show that sign. Tests:
+`tests/mhd/b0_split`, `b0_split_cylindrical`, `b0_split_spherical`.
 
 ## Scalar advection (`phys = 'rho'`)
 
