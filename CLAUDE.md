@@ -418,8 +418,8 @@ heating. `flux_adaptive_diffusion` also differs, since its factor is per
 variable. On curvilinear meshes `addsource_geometry` adds the **B0**-**B1**
 cross terms only, the **B0** **B0** ones being in **J0** x **B0**, and
 `addsource_local` flips the sign of `j0` for the left-handed (r, z, phi); a
-force-free **B0** at rest does not show that sign. Tests:
-`tests/mhd/b0_split`, `b0_split_cylindrical`, `b0_split_spherical`.
+force-free **B0** at rest does not show that sign. Tests: `tests/mhd/b0_split`,
+and `equi_split_cylindrical`, `equi_split_spherical` for the curvilinear terms.
 
 ## MHD equilibrium splitting (`mhd_equi_split`)
 
@@ -442,6 +442,12 @@ checks the force balance. Tests: `tests/mhd/equi_split`,
 `equi_split_cylindrical`, `equi_split_spherical`; walls holding a fixed state
 must be out of reach of the blob, or split and unsplit runs stop converging
 to each other.
+
+`mhd_equi_thermal` (flag `EQUITHERMAL`, implies `EQUISPLIT`) removes the
+background's own cooling (`add_cool_equi`) and conduction (the target of `q` in
+`addsource_compact`, along the total field). MPI-AMRVAC does the same for
+cooling and parabolic conduction, not for its hyperbolic one. Test:
+`tests/mhd/equi_split_thermal`.
 
 ## Scalar advection (`phys = 'rho'`)
 
