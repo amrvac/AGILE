@@ -421,6 +421,28 @@ cross terms only, the **B0** **B0** ones being in **J0** x **B0**, and
 force-free **B0** at rest does not show that sign. Tests:
 `tests/mhd/b0_split`, `b0_split_cylindrical`, `b0_split_spherical`.
 
+## MHD equilibrium splitting (`mhd_equi_split`)
+
+Compile-time flag `EQUISPLIT`, implies `B0SPLIT`: the grid holds rho1 and
+e1 = p1/(gamma-1) + rho v^2/2 + B1^2/2 as well, with rho0 and p0 from
+`usr_equilibrium` in the static slots `rho0_`, `p0_`. Conserved and primitive
+states hold deviations everywhere, boundaries and files included; in
+`mod_mhd_templates.fpp` write `${RHO('u')}$` and `${PTH('u')}$` for the full
+values. `get_rho` and `get_pthermal` return full values, and
+`add_equilibrium` makes the primitive state full for `addsource_local` and
+`addsource_compact`, so cooling, conduction and user sources read it
+unchanged. `addsource_geometry` gets the deviations: its pressure terms must
+be p1 only. The momentum flux has p1 and the energy flux the extra
+gamma p0/(gamma-1) v_n; the sources are rho1 **g** and
+rho **v**.**g** - **J0**.(**v** x **B**), without **J0** x **B0**.
+`phys_to_conserved`/`phys_to_primitive` evaluate `usr_equilibrium` through a
+pointer, as a case may have zeroed the slots. HLLC/HLLD solve in the full
+state and p0 is taken off the momentum flux afterwards. `check_b0_split` also
+checks the force balance. Tests: `tests/mhd/equi_split`,
+`equi_split_cylindrical`, `equi_split_spherical`; walls holding a fixed state
+must be out of reach of the blob, or split and unsplit runs stop converging
+to each other.
+
 ## Scalar advection (`phys = 'rho'`)
 
 `src/rho/mod_rho_templates.fpp` solves d(rho)/dt + div(rho v) = 0 for a
