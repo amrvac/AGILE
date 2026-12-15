@@ -554,6 +554,7 @@
     real(dp) :: alpha, beta(3)
     integer  :: i
     real(dp) :: rho, mu, lfac, tau, p, small_b_sqr
+    real(dp) :: sqrtgamma
 
     
     rho = u(iw_rho)
@@ -634,6 +635,10 @@
       flux(tracer(${i}$)) = u(tracer(${i}$)) * tr_v(flux_dim)
     #:endfor
     #:endif
+
+    call get_sqrtgamma(xC, sqrtgamma)
+
+    flux = flux*sqrtgamma
 
     end subroutine get_flux
 
@@ -800,6 +805,7 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, q
   real(dp)                 :: dpsi(3)
   real(dp)                 :: alpha
   real(dp)                 :: source
+  real(dp)                 :: sqrtgamma
 
   if (.not. qsourcesplit) then 
      !---------------------------------
@@ -818,6 +824,8 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, q
     call get_gammainv_matrix(x, gamma_inv)
 
     call get_alpha(x, alpha)
+
+    call get_sqrtgamma(x, sqrtgamma)
     
     do idir=1,3
       source= 0.0d0
@@ -825,7 +833,7 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, q
         source = source + gamma_inv(j,idir)*dpsi(j)
       end do
 
-      wnew(iw_mag(idir)) = wnew(iw_mag(idir)) - qdt* alpha * source
+      wnew(iw_mag(idir)) = wnew(iw_mag(idir)) - qdt* alpha * source*sqrtgamma
     end do
 
 
@@ -1103,6 +1111,7 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
   real(dp)                 :: rho, mu, lfac, tau, p, small_b_sqr, p_tot, big_u
   real(dp), dimension(3,3) :: gamma_inv
   real(dp)                 :: tmp, stmp
+  real(dp)                 :: sqrtgamma
 
 
   rho = wprim(iw_rho)
@@ -1227,26 +1236,20 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
 
       end do
     end do
-  end do
+  end do  
 
-  wnew(iw_e) =  wnew(iw_e) + qdt*source_e
+  call get_sqrtgamma(x,sqrtgamma)
+
+  wnew(iw_e) =  wnew(iw_e) + qdt*source_e*sqrtgamma
+
+  wnew(phi_) = wnew(phi_) + qdt*source_phi*sqrtgamma
 
   do i=1,3
-    wnew(iw_mom(i)) =  wnew(iw_mom(i)) + qdt*source_mom(i)
+    wnew(iw_mom(i)) =  wnew(iw_mom(i)) + qdt*source_mom(i)*sqrtgamma
 
-    wnew(iw_mag(i)) =  wnew(iw_mag(i)) + qdt*source_b(i)
+    wnew(iw_mag(i)) =  wnew(iw_mag(i)) + qdt*source_b(i)*sqrtgamma
   end do
   
-
-
-
-
-
-
-
-
-
-
 end subroutine addsource_geometry
 #:enddef
 
