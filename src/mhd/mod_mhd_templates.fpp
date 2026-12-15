@@ -228,9 +228,6 @@
 #:if defined('B0SPLIT') and defined('MHD_ENERGY_ONLY')
     call mpistop("mhd_b0_split is not compatible with mhd_energy_only.")
 #:endif
-#:if defined('B0SPLIT') and GEOM != 'Cartesian'
-    call mpistop("mhd_b0_split is implemented for Cartesian meshes only.")
-#:endif
     if (mhd_eta_usr .and. mhd_eta <= 0.0d0) call mpistop(&
        "mhd_eta_usr needs mhd_eta > 0: the largest eta, used for the time step.")
     if (mhd_small_pressure < 0.0d0) call mpistop(&
@@ -551,6 +548,10 @@ subroutine addsource_local(qdt, dtfactor, qtC, wCT, wCTprim, qt, wnew, x, dr, &
      vxb(1) = wCTprim(iw_mom(2))*bt(3) - wCTprim(iw_mom(3))*bt(2)
      vxb(2) = wCTprim(iw_mom(3))*bt(1) - wCTprim(iw_mom(1))*bt(3)
      vxb(3) = wCTprim(iw_mom(1))*bt(2) - wCTprim(iw_mom(2))*bt(1)
+#:if GEOM == 'cylindrical'
+     ! (r, z, phi) is left-handed: index cross products are minus the vector ones
+     j0(1:3) = -j0(1:3)
+#:endif
      wnew(iw_mom(1)) = wnew(iw_mom(1)) + qdt*(j0(2)*b0(3) - j0(3)*b0(2))
      wnew(iw_mom(2)) = wnew(iw_mom(2)) + qdt*(j0(3)*b0(1) - j0(1)*b0(3))
      wnew(iw_mom(3)) = wnew(iw_mom(3)) + qdt*(j0(1)*b0(2) - j0(2)*b0(1))
@@ -1059,6 +1060,9 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
   real(dp), intent(inout)  :: wnew(nw_phys)
   ! .. local ..
   real(dp)                 :: rho, ptot, inv_r, cot_r, source
+#:if defined('B0SPLIT')
+  real(dp)                 :: b0(3), b1(3), v(3), b0b1
+#:endif
 
   rho   = wprim(iw_rho)
   ptot  = wprim(iw_e) + 0.5_dp * (wprim(iw_mag(1))**2 + wprim(iw_mag(2))**2 + &
@@ -1101,6 +1105,23 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
      wprim(iw_mom(3)) * wprim(iw_mag(2))) * cot_r
   wnew(iw_mag(3)) = wnew(iw_mag(3)) + qdt * source
 
+#:if defined('B0SPLIT')
+  ! The terms above hold B1 alone; add what B0 does to it. The B0 B0 terms are
+  ! in J0 x B0.
+  b0(1:3) = wprim(b0_:b0_+2)
+  b1(1:3) = wprim(iw_mag(1:3))
+  v(1:3)  = wprim(iw_mom(1:3))
+  b0b1    = b0(1)*b1(1) + b0(2)*b1(2) + b0(3)*b1(3)
+  wnew(iw_mom(1)) = wnew(iw_mom(1)) + qdt * 2.0_dp*b0(1)*b1(1) * inv_r
+  wnew(iw_mom(2)) = wnew(iw_mom(2)) + qdt * ((b0b1 - 2.0_dp*b0(3)*b1(3)) * cot_r &
+     + (b0(1)*b1(2) + b1(1)*b0(2)) * inv_r)
+  wnew(iw_mom(3)) = wnew(iw_mom(3)) + qdt * ((b0(3)*b1(1) + b1(3)*b0(1)) * inv_r &
+     + (b0(3)*b1(2) + b1(3)*b0(2)) * cot_r)
+  wnew(iw_mag(2)) = wnew(iw_mag(2)) + qdt * (v(1)*b0(2) - v(2)*b0(1)) * inv_r
+  wnew(iw_mag(3)) = wnew(iw_mag(3)) + qdt * ((v(1)*b0(3) - v(3)*b0(1)) * inv_r &
+     + (v(2)*b0(3) - v(3)*b0(2)) * cot_r)
+#:endif
+
   ! No geometric source term for psi_ itself (matches upstream).
 
 end subroutine addsource_geometry
@@ -1130,6 +1151,9 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
   real(dp), intent(inout)  :: wnew(nw_phys)
   ! .. local ..
   real(dp)                 :: rho, ptot, inv_r, source
+#:if defined('B0SPLIT')
+  real(dp)                 :: b0(3), b1(3), b0b1
+#:endif
 
   rho   = wprim(iw_rho)
   ptot  = wprim(iw_e) + 0.5_dp * (wprim(iw_mag(1))**2 + wprim(iw_mag(2))**2 + &
@@ -1153,6 +1177,18 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
   source = (wprim(iw_mag(3)) * wprim(iw_mom(1)) - wprim(iw_mag(1)) * &
      wprim(iw_mom(3))) * inv_r
   wnew(iw_mag(3)) = wnew(iw_mag(3)) + qdt * source
+
+#:if defined('B0SPLIT')
+  ! The terms above hold B1 alone; add what B0 does to it. The B0 B0 terms are
+  ! in J0 x B0.
+  b0(1:3) = wprim(b0_:b0_+2)
+  b1(1:3) = wprim(iw_mag(1:3))
+  b0b1    = b0(1)*b1(1) + b0(2)*b1(2) + b0(3)*b1(3)
+  wnew(iw_mom(1)) = wnew(iw_mom(1)) + qdt * (b0b1 - 2.0_dp*b0(3)*b1(3)) * inv_r
+  wnew(iw_mom(3)) = wnew(iw_mom(3)) + qdt * (b0(3)*b1(1) + b1(3)*b0(1)) * inv_r
+  wnew(iw_mag(3)) = wnew(iw_mag(3)) + qdt * (b0(3)*wprim(iw_mom(1)) &
+     - b0(1)*wprim(iw_mom(3))) * inv_r
+#:endif
 
 end subroutine addsource_geometry
 #:enddef

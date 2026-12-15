@@ -1191,7 +1191,7 @@ equations of state.
 ```
 
 ### Background field splitting {: #par_b0split }
-`mhd_b0_split=.true.` (compile time, Cartesian meshes) writes the field as
+`mhd_b0_split=.true.` (compile time, any geometry) writes the field as
 **B** = **B0**(x) + **B1** with a static **B0**, and evolves **B1** and the
 energy without the **B0** part, e1 = p/(gamma-1) + rho v^2/2 + B1^2/2. The
 case supplies two device routines in `mod_usr`, called by name like
@@ -1218,6 +1218,14 @@ cleaning act on **B1** only, so `psi` heats the gas less than without the
 splitting; apart from that a uniform **B0** gives the same `hll` solution. A
 force-free **B0** with **B1** = 0 in uniform gas stays at rest to round-off
 (`tests/mhd/b0_split`, `rope.par`).
+
+On curvilinear meshes both routines return components along the mesh axes,
+(r, z, phi) or (r, theta, phi), and **J0** is the true curl: in (r, z, phi)
+J_z = (1/r) d(r B_phi)/dr - (1/r) dB_r/dphi and J_phi = dB_r/dz - dB_z/dr.
+Ghost cells beyond the axis or a pole have mirrored coordinates (negative r
+or theta), so the formulas must hold there too. Writing the field in
+Cartesian components and projecting it does that
+(`tests/mhd/b0_split_cylindrical`, `tests/mhd/b0_split_spherical`).
 
 ### Magnetic field divergence {: #par_divbfix }
 AGILE controls div **B** with GLM (Dedner et al. 2002): an extra variable
