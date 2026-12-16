@@ -55,6 +55,8 @@ module mod_metric
       sqrtgamma_is_analytic
    ${GPU_DECLARE_CREATE('g_is_zero, beta_is_zero, dgdk_is_zero, dalphadj_is_zero, dbetaidj_is_zero, space_is_diagonal')}$
 
+   double precision, parameter :: int_w(-1:1) = [1.0d0, 4.0d0, 1.0d0]
+
 
 
   !=============================================================================
@@ -176,8 +178,7 @@ contains
 
    end subroutine get_sqrtgamma
 
-  subroutine get_gammainv_component_numerical(iin,jin,x,ginv,iszero,&
-     dginvdk_iszero)
+  subroutine get_gammainv_component_numerical(iin,jin,x,ginv,iszero)
     ${GPU_ROUTINE_SEQ()}$
     ! One component gamma^{iin,jin} of the inverse spatial metric and, on
     ! request, its derivative d_k gamma^{ij} (k = kdir, which must then be
@@ -198,8 +199,6 @@ contains
 
     if (present(iszero)) iszero = .false. !At least we cant tell with certainty
 
-
- 
   end subroutine get_gammainv_component_numerical
   !=============================================================================
 
@@ -503,74 +502,25 @@ contains
   end subroutine square3u
 
 
-  subroutine int_line(idims,x,dx, integral)
-    ! integrates along idims axis to find cell size using 
-    ! Simpsons rule. The cell extends over (x-dx/2, x+dx/2)
+
+  subroutine int_surfaceL(idims, x, dx,  integral)
+   ${GPU_ROUTINE_SEQ()}$
+    ! integrates the lower cell-surface using 
+    ! Simpsons rule. 
+    ! x is the cell centre coordinate (it is shifted to the surface locally)
+    ! The cell extends over (x-dx/2, x+dx/2)
     
-    integer, intent(in)                      :: idims
+    integer, intent(in)                              :: idims
     double precision, dimension(3), intent(in)       :: x, dx
     double precision, intent(out)                    :: integral
-    !double precision                                 :: func
 
     ! .. local ..
-    integer                :: is1
-
-    double precision               :: tmp 
-    double precision               :: xloc(3)
-    double precision              :: s1(-1:1)
-    !-----------------------------------------------------------------------------
-
-
-   ! fill matrices for Simpsons rule:
-   
-   s1= (/1.0d0,4.0d0,1.0d0/)
-
-
-   integral = 0.0d0
-   xloc = x
-  
-   do is1 = -1,1
-      xloc(idims) = x(idims)+dx(idims)/2.0d0*dble(is1)
-      call get_g_component(idims,idims,xloc,tmp)
-      tmp = sqrt(tmp)
-      integral = integral + tmp*s1(is1)
-   end do
-
-   integral = integral * dx(idims)/6.0d0
-
-  end subroutine int_line
-
-  subroutine int_surface(idims,x,dx,  integral)
-    ! integrates the cell-surface using 
-    ! Simpsons rule. The cell extends over (x-dx/2, x+dx/2)
-    
-    integer, intent(in)                      :: idims
-    double precision, dimension(3), intent(in)       :: x, dx
-    double precision, intent(out)                    :: integral
-    !double precision                                 :: func
-
-    ! .. local ..
-    integer                :: is1,is2,is3, ix1,ix2,ix3
-    logical, save          :: initialize=.true.
+    integer                :: is2,is3
     double precision       :: tmp
     double precision       :: xloc(3)
-    double precision, save :: s(-1:1,-1:1)
-    double precision :: stmp(-1:1)
     integer                :: i(3)
     !-----------------------------------------------------------------------------
 
-    if (initialize) then 
-       ! fill matrices for Simpsons rule:
-       
-        stmp = (/1.0d0,4.0d0,1.0d0/)
-       do is2=-1,1
-          do is1=-1,1
-             s(is1,is2)=stmp(is1)*stmp(is2)
-          end do
-       end do
-       
-       initialize = .false.
-    end if
 
     select case (idims)
       case(1) 
@@ -582,153 +532,79 @@ contains
     end select
 
    integral = 0.0d0
-   xloc(i(1)) = x(i(1))
+   xloc(i(1)) = x(i(1)) - dx(i(1))/2.0d0 
    do is2 = -1,1
       xloc(i(2)) = x(i(2))+dx(i(2))/2.0d0*dble(is2)
       do is3 = -1,1
          xloc(i(3)) = x(i(3))+dx(i(3))/2.0d0*dble(is3)
          call get_sqrtgamma(xloc,tmp)
-         integral = integral + tmp*s(is2,is3)
+         integral = integral + tmp*int_w(is2)*int_w(is3)
       end do
    end do
    integral = integral * dx(i(2))*dx(i(3))/36.0d0
 
-  end subroutine int_surface
+  end subroutine int_surfaceL
 
-  subroutine int_volume(x,dx,integral)
-    ! integrates the cell-volume using
-    ! Simpsons rule.  The cell extends over (x-dx/2, x+dx/2)
+  subroutine int_cell(x,dx, volume, xbar, surface)
+   ${GPU_ROUTINE_SEQ()}$
+    ! integrates over the cell using
+    ! Simpsons rule.  Returns volume, barycentre and upper surfaces.
+    !The cell extends over (x-dx/2, x+dx/2)
 
     double precision, dimension(3), intent(in)              :: x, dx
-    double precision,  intent(out)                          :: integral
-    !double precision                                        :: func
+    double precision, intent(out)                           :: volume
+    double precision,dimension(3), intent(out)              :: xbar, surface
+
     ! .. local ..
-    integer                                         :: is1,is2,is3
-    double precision                                        :: tmp
-    double precision,save                                   :: s1D(-1:1)  
-     double precision,save                                  ::  s2D(-1:1,-1:1), s(-1:1,-1:1,-1:1)
-    logical, save                                   :: initialize=.true.
+    integer                                                 :: is1,is2,is3
+    double precision                                        :: sqrtgamma
     double precision                                        :: xloc(3)
+    double precision                                        :: stmp
     !-----------------------------------------------------------------------------
-    if (initialize) then
-       ! fill matrices for Simpsons rule:
-       s1D = (/1.0d0,4.0d0,1.0d0/)
-       
-       
-       do is2=-1,1
-          do is1=-1,1
-             
-             s2D(is1,is2)=s1D(is1)*s1D(is2)
-             
-          end do
-       end do
-      
-       do is3=-1,1
-         do is2=-1,1
-            do is1=-1,1
-                     s(is1,is2,is3)=s2D(is1,is2)*s1D(is3)
-            end do
-         end do
-       end do
-      
-       initialize = .false.
-    end if
-
-    !--------------------------------
-    ! Now integrate the function over the volume
-    ! Thus obtain an approximation for
-    ! I=\int\int\int sqrt(gamma)*func dx dy dz
-    !--------------------------------
 
 
 
-    integral = 0.0d0
+   volume  = 0.0d0
+   xbar    = 0.0d0
+   surface = 0.0d0
 
    do is3=-1,1
-    xloc(3)=x(3) + dx(3)*dble(is3)/2.0d0
+
+    xloc(3) = x(3) + dx(3)*dble(is3)/2.0d0
+
       do is2=-1,1
-        xloc(2)=x(2) + dx(2)*dble(is2)/2.0d0
+
+        xloc(2) = x(2) + dx(2)*dble(is2)/2.0d0
+
          do is1=-1,1
-            xloc(1)=x(1) + dx(1)*dble(is1)/2.0d0
-            call get_sqrtgamma(xloc, tmp)
-            integral = integral + tmp*s(is1,is2,is3)
+            xloc(1) = x(1) + dx(1)*dble(is1)/2.0d0
+
+            stmp = int_w(is1)*int_w(is2)*int_w(is3)
+            call get_sqrtgamma(xloc, sqrtgamma)
+            volume = volume + sqrtgamma*stmp
+            xbar   = xbar + sqrtgamma*stmp*xloc
+
+            if (is1==1) surface(1) = surface(1) + sqrtgamma*stmp
+            if (is2==1) surface(2) = surface(2) + sqrtgamma*stmp
+            if (is3==1) surface(3) = surface(3) + sqrtgamma*stmp
+
          end do 
       end do 
    end do 
 
-    integral = integral *  dx(1)*dx(2)*dx(3)/6.0d0**3 
+   xbar = xbar / volume
 
+   volume = volume*dx(1)*dx(2)*dx(3)/216.0d0
 
-    
-  end subroutine int_volume
+   surface = surface*dx(1)*dx(2)*dx(3)/36.0d0
 
-   subroutine int_barycentre(idims,x,dx,integral)
-    ! integrates x over the cell-volume for the volume barycentre using
-    ! Simpsons rule.  The cell extends over (x-dx/2, x+dx/2)
+   do is1=1,3
+      surface(is1) = surface(is1)/dx(is1)
+   end do
 
-    double precision, dimension(3), intent(in)              :: x, dx
-    integer, intent(in)                                     ::idims
-    double precision,  intent(out)                          :: integral
+  end subroutine int_cell
 
-    ! .. local ..
-    integer                                         :: is1,is2,is3
-    double precision                                        :: tmp
-    double precision,save                                   :: s1D(-1:1)  
-     double precision,save                                  ::  s2D(-1:1,-1:1), s(-1:1,-1:1,-1:1)
-    logical, save                                   :: initialize=.true.
-    double precision                                        :: xloc(3)
-    !-----------------------------------------------------------------------------
-    if (initialize) then
-       ! fill matrices for Simpsons rule:
-       s1D = (/1.0d0,4.0d0,1.0d0/)
-       
-       
-       do is2=-1,1
-          do is1=-1,1
-             
-             s2D(is1,is2)=s1D(is1)*s1D(is2)
-             
-          end do
-       end do
-      
-       do is3=-1,1
-         do is2=-1,1
-            do is1=-1,1
-                     s(is1,is2,is3)=s2D(is1,is2)*s1D(is3)
-            end do
-         end do
-       end do
-      
-       initialize = .false.
-    end if
-
-    !--------------------------------
-    ! Now integrate the function over the volume
-    ! Thus obtain an approximation for
-    ! I=\int\int\int sqrt(gamma)*func dx dy dz
-    !--------------------------------
-
-
-
-    integral = 0.0d0
-
-   do is3=-1,1
-    xloc(3)=x(3) + dx(3)*dble(is3)/2.0d0
-      do is2=-1,1
-        xloc(2)=x(2) + dx(2)*dble(is2)/2.0d0
-         do is1=-1,1
-            xloc(1)=x(1) + dx(1)*dble(is1)/2.0d0
-            call get_sqrtgamma(xloc, tmp)
-            integral = integral + tmp*s(is1,is2,is3)*xloc(idims)
-         end do 
-      end do 
-   end do 
-
-    integral = integral *  dx(1)*dx(2)*dx(3)/6.0d0**3 
-
-
-    
-  end subroutine int_barycentre
+ 
 
 
 

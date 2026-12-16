@@ -784,7 +784,7 @@ end subroutine addsource_local
 #:enddef
 
 #:def addsource_compact()
-subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, xs1, xs2, xs3 qt, wnew, x, dx, &
+subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, xs1, xs2, xs3, qt, wnew, x, dx, &
      qsourcesplit)
   use mod_metric, only: get_alpha, get_gammainv_matrix
   ${GPU_ROUTINE_SEQ()}$
@@ -953,7 +953,8 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
   real(dp)                 :: s_d, s_u
   real(dp)                 :: v_sqr, b_sqr, v_dot_b
   real(dp)                 :: alpha, beta
-  real(dp)                 :: rho, mu, lfac, tau, p, small_b_sqr, p_tot, big_u
+  real(dp)                 :: rho, mu, lfac, tau, p, psi
+  real(dp)                 :: small_b_sqr, p_tot, big_u
   real(dp), dimension(3,3) :: gamma_inv
   real(dp)                 :: tmp, stmp
 
@@ -1041,7 +1042,7 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
       s_u = stmp * v_u(i) - v_dot_b * b_u(i)
 
       if (.not. dbetaidj_is_zero(i,j)) then
-        call get_beta(i, dummy, dbetaidj=dbeta, jdir=j)
+        call get_beta(i,x, dummy, dbetaidj=dbeta, jdir=j)
 
         s_d = stmp * v_d(i) - v_dot_b * b_d(i)
 
