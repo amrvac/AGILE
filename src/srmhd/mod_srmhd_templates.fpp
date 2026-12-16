@@ -742,9 +742,9 @@ subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
   if (.not. srmhd_eos) then
     c_s_sqr = srmhd_gamma*uL(iw_e)/rhoh
   else 
-    theta = u(iw_e)/u(iw_rho)
+    theta = uL(iw_e)/uL(iw_rho)
     E = theta/(srmhd_gamma-1) + sqrt((theta/(srmhd_gamma-1))**2 + 1)
-    c_s_sqr = u(iw_e)*((srmhd_gamma+1) + (srmhd_gamma-1)/E**2)/(2*rhoh)
+    c_s_sqr = uL(iw_e)*((srmhd_gamma+1) + (srmhd_gamma-1)/E**2)/(2*rhoh)
   end if
 
   b_sqr = uL(iw_mag(1))**2 + uL(iw_mag(2))**2 + uL(iw_mag(3))**2
@@ -777,9 +777,9 @@ subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
   if (.not. srmhd_eos) then
     c_s_sqr = srmhd_gamma*uR(iw_e)/rhoh
   else 
-   theta = u(iw_e)/u(iw_rho)
+   theta = uL(iw_e)/uL(iw_rho)
     E = theta/(srmhd_gamma-1) + sqrt((theta/(srmhd_gamma-1))**2 + 1)
-    c_s_sqr = u(iw_e)*((srmhd_gamma+1) + (srmhd_gamma-1)/E**2)/(2*rhoh)
+    c_s_sqr = uL(iw_e)*((srmhd_gamma+1) + (srmhd_gamma-1)/E**2)/(2*rhoh)
   end if
 
   b_sqr = uR(iw_mag(1))**2 + uR(iw_mag(2))**2 + uR(iw_mag(3))**2

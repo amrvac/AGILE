@@ -53,7 +53,7 @@ module mod_metric
   logical ,dimension(1:3,1:3) :: dbetaidj_is_zero !partial derivatives of shift 
   logical                         :: space_is_diagonal,&
       sqrtgamma_is_analytic
-   ${GPU_DECLARE_CREATE('g_is_zero, beta_is_zero, dgdk_is_zero, dalphadj_is_zero, dbetaidj_is_zero, space_is_diagonal')}$
+   ${GPU_DECLARE_CREATE('g_is_zero, beta_is_zero, dgdk_is_zero, dalphadj_is_zero, dbetaidj_is_zero, space_is_diagonal, sqrtgamma_is_analytic')}$
 
    double precision, parameter :: int_w(-1:1) = [1.0d0, 4.0d0, 1.0d0]
 

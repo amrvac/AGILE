@@ -541,6 +541,10 @@ contains
             bgeo%dx(ix1,ix2,ix3,2,igrid) = d2
             bgeo%dx(ix1,ix2,ix3,3,igrid) = d3
 
+            bgeo%ds(ix1,ix2,ix3,1,igrid) = d1
+            bgeo%ds(ix1,ix2,ix3,2,igrid) = d2
+            bgeo%ds(ix1,ix2,ix3,3,igrid) = d3
+
             !integrates volume, barycentre and upper surfaces in one go, see mod_metric
             call int_cell(p,bgeo%dx(ix1,ix2,ix3,:,igrid),bgeo%dvolume(ix1,ix2,ix3,igrid),&
                          bgeo%x(ix1,ix2,ix3,:,igrid), bgeo%surfaceC(ix1,ix2,ix3,:,igrid))
@@ -681,6 +685,10 @@ contains
             bgeoc%dx(ix1,ix2,ix3,1,igrid) = c1
             bgeoc%dx(ix1,ix2,ix3,2,igrid) = c2
             bgeoc%dx(ix1,ix2,ix3,3,igrid) = c3
+
+            bgeoc%ds(ix1,ix2,ix3,1,igrid) = c1
+            bgeoc%ds(ix1,ix2,ix3,2,igrid) = c2
+            bgeoc%ds(ix1,ix2,ix3,3,igrid) = c3
 
             call int_cell(p,bgeoc%dx(ix1,ix2,ix3,:,igrid),&
                   bgeoc%dvolume(ix1,ix2,ix3,igrid), bgeoc%x(ix1,ix2,ix3,:,igrid),&

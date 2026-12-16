@@ -792,7 +792,7 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, x
   real(dp), intent(in)     :: qdt, dtfactor, qtC, qt
   real(dp), intent(in)     :: wCTprim1(nw_phys,3),wCTprim2(nw_phys,3),wCTprim3(nw_phys,3)
   real(dp), intent(in)     :: x(3), dx(3)
-  real(dp), intent(in)     :: xs1(3), xs2(3), xs3(3)
+  real(dp), intent(in)     :: xs1(3,3), xs2(3,3), xs3(3,3)
   real(dp), intent(inout)  :: wnew(nw_phys)
   logical, intent(in)      :: qsourcesplit
   ! .. local ..
