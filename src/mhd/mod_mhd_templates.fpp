@@ -9,6 +9,15 @@
 #:set N_TRACER_ = 0
 #:endif
 
+#! Static slots behind the flux variables: B0, J0, rho0, p0
+#:if defined('EQUISPLIT')
+#:set NW_STATIC = 8
+#:elif defined('B0SPLIT')
+#:set NW_STATIC = 6
+#:else
+#:set NW_STATIC = 0
+#:endif
+
 #! Full density and pressure of a primitive state
 #:if defined('EQUISPLIT')
 #:set RHO = lambda u: '(' + u + '(iw_rho)+' + u + '(rho0_))'
@@ -21,7 +30,7 @@
 #:def phys_vars()
 
   integer, parameter :: dp = kind(0.0d0)
-  integer, parameter, public              :: nw_phys=2+2*ndim+1+${N_TRACER_}$#{if defined('EQUISPLIT')}#+8#{elif defined('B0SPLIT')}#+6#{endif}# &
+  integer, parameter, public              :: nw_phys=2+2*ndim+1+${N_TRACER_}$+${NW_STATIC}$ &
 #:if defined('HYPERTC_ANISO')
     + ndim
 #:elif defined('HYPERTC')
@@ -652,19 +661,14 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
   real(dp)                 :: gpsi(3), divb
 #:endif
 #:if defined('HYPERTC')
-    real(dp) :: Te_c, rho_c, pth_c
-    real(dp) :: gradT(3), Bmag2, Bmag, Bmag2_safe, bgradT
-    real(dp) :: bhat(3), gradT_perp(3), gradTperp_mag
-    real(dp) :: chi, sig_par, sig_perp
-    real(dp) :: q_sat, f_sat_par, f_sat_perp, tau_par, tau_perp
-    real(dp) :: cf2_tc, cmax2_tc
-    real(dp) :: Qpar_proj, Qperp_proj_k
-    real(dp) :: btc(3), Fpar
+    real(dp) :: rho_c, pth_c, btc(3), Bmag, bhat(3), gradT(3)
+    real(dp) :: kap_par, kap_perp, Fpar, Fperp(3)
+    real(dp) :: cf2_tc, cmax2_tc, tau_par, tau_perp
 #:if defined('HYPERTC_ANISO')
-    real(dp) :: Fperp(3)
+    real(dp) :: q_par, q_perp
 #:endif
 #:if defined('EQUITHERMAL')
-    real(dp) :: Te_0, gradT0(3), bgradT0, q_sat0, sig_par0#{if defined('HYPERTC_ANISO')}#, sig_perp0#{endif}#
+    real(dp) :: kap_par0, kap_perp0, Fpar0, Fperp0(3)
 #:endif
     integer  :: k_tc
 #:endif
@@ -946,154 +950,43 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
 #:if defined('B0SPLIT')
     btc(1:3) = btc(1:3) + b0c(1:3)
 #:endif
-    ! ---- 1. Local thermodynamic state ----
-    Te_c  = wCTprim1(iw_e,2) / wCTprim1(iw_rho,2)
+    Bmag = sqrt(btc(1)**2 + btc(2)**2 + btc(3)**2)
+    bhat = btc / max(Bmag, smalldouble)
+
+    ! ---- 1. Saturated Spitzer flux, the target of the relaxation ----
     rho_c = wCTprim1(iw_rho,2)
     pth_c = wCTprim1(iw_e,2)
-
-    ! ---- 2. Temperature gradient ----
-    gradT(1) = (wCTprim1(iw_e,3)/wCTprim1(iw_rho,3) - wCTprim1(iw_e,1)/wCTprim1(iw_rho,1)) / (2.d0*dx(1))
-    gradT(2) = (wCTprim2(iw_e,3)/wCTprim2(iw_rho,3) - wCTprim2(iw_e,1)/wCTprim2(iw_rho,1)) / (2.d0*dx(2))
-    gradT(3) = (wCTprim3(iw_e,3)/wCTprim3(iw_rho,3) - wCTprim3(iw_e,1)/wCTprim3(iw_rho,1)) / (2.d0*dx(3))
+    call temperature_gradient(wCTprim1, wCTprim2, wCTprim3, iw_rho, iw_e, dx, gradT)
+    call conductive_flux(rho_c, pth_c, gradT, bhat, Bmag, kap_par, kap_perp, Fpar, Fperp)
 #:if defined('EQUITHERMAL')
-    ! background state
-    Te_0  = wCTprim1(p0_,2) / wCTprim1(rho0_,2)
-    q_sat0 = 1.5d0 * wCTprim1(rho0_,2) * Te_0**1.5d0
-    gradT0(1) = (wCTprim1(p0_,3)/wCTprim1(rho0_,3) - wCTprim1(p0_,1)/wCTprim1(rho0_,1)) / (2.d0*dx(1))
-    gradT0(2) = (wCTprim2(p0_,3)/wCTprim2(rho0_,3) - wCTprim2(p0_,1)/wCTprim2(rho0_,1)) / (2.d0*dx(2))
-    gradT0(3) = (wCTprim3(p0_,3)/wCTprim3(rho0_,3) - wCTprim3(p0_,1)/wCTprim3(rho0_,1)) / (2.d0*dx(3))
+    call temperature_gradient(wCTprim1, wCTprim2, wCTprim3, rho0_, p0_, dx, gradT)
+    call conductive_flux(wCTprim1(rho0_,2), wCTprim1(p0_,2), gradT, bhat, Bmag, &
+         kap_par0, kap_perp0, Fpar0, Fperp0)
+    Fpar  = Fpar - Fpar0
+    Fperp = Fperp - Fperp0
 #:endif
 
-    !---------------------------------
-    ! Anisotropic TC code here
-    !---------------------------------
+    ! ---- 2. Relaxation times ----
+    cf2_tc   = (Bmag**2 + mhd_gamma*pth_c) / rho_c
+    cmax2_tc = 0.0d0
+    do k_tc = 1, ndim
+      cmax2_tc = max(cmax2_tc, 0.5d0*(cf2_tc + sqrt(abs( &
+           cf2_tc**2 - 4.0d0*mhd_gamma*pth_c*btc(k_tc)**2/rho_c**2))))
+    end do
+    ! kappa T / p = kappa / rho
+    tau_par  = max(4.d0*dt, kap_par *courantpar**2*(mhd_gamma-1.0d0) / (rho_c*cmax2_tc))
+    tau_perp = max(4.d0*dt, kap_perp*courantpar**2*(mhd_gamma-1.0d0) / (rho_c*cmax2_tc))
+
+    ! ---- 3. Relax q towards -F ----
 #:if defined('HYPERTC_ANISO')
-    ! ---- 3. Field direction ----
-    Bmag2 = 0.0d0
+    q_par = wCTprim1(q_(1),2)*bhat(1) + wCTprim1(q_(2),2)*bhat(2) + wCTprim1(q_(3),2)*bhat(3)
     do k_tc = 1, ndir
-      Bmag2 = Bmag2 + btc(k_tc)**2
-    end do
-    Bmag       = sqrt(Bmag2)
-    Bmag2_safe = max(Bmag2, smalldouble**2)
-    do k_tc = 1, ndir
-      bhat(k_tc) = btc(k_tc) * Bmag / Bmag2_safe
-    end do
-
-    ! ---- 4. Decompose gradT into parallel scalar + perpendicular vector ----
-    bgradT = bhat(1)*gradT(1) + bhat(2)*gradT(2) + bhat(3)*gradT(3)
-    do k_tc = 1, ndir
-      gradT_perp(k_tc) = gradT(k_tc) - bgradT * bhat(k_tc)
-    end do
-    gradTperp_mag = sqrt(gradT_perp(1)**2 + gradT_perp(2)**2 + gradT_perp(3)**2)
-
-    ! ---- 5. Conductivities ----
-    if (tc_kappa_par > 0.0d0) then
-      sig_par = tc_kappa_par
-    else
-      sig_par = tc_kappa0_par * Te_c**2.5d0
-    end if
-    if (tc_kappa_perp > 0.0d0) then
-      sig_perp = tc_kappa_perp
-    else
-      chi      = htc_Cchi * Bmag * Te_c**1.5d0 / rho_c
-      sig_perp = sig_par / (1.0d0 + chi**2)
-    end if
-
-    ! ---- 6. Saturation and relaxation times (per channel) ----
-    cf2_tc   = (Bmag2 + mhd_gamma*pth_c) / rho_c
-    cmax2_tc = 0.0d0
-    do k_tc = 1, ndim
-      cmax2_tc = max(cmax2_tc, 0.5d0*(cf2_tc + sqrt(abs( &
-           cf2_tc**2 - 4.0d0*mhd_gamma*pth_c*btc(k_tc)**2/rho_c**2))))
-    end do
-    q_sat      = 1.5d0 * rho_c * (pth_c / rho_c)**1.5d0
-    f_sat_par  = 1.0d0 / (1.0d0 + abs(sig_par  * bgradT       ) / q_sat)
-    f_sat_perp = 1.0d0 / (1.0d0 + abs(sig_perp * gradTperp_mag) / q_sat)
-    tau_par  = max(4.d0*dt, f_sat_par *sig_par *Te_c*courantpar**2*(mhd_gamma-1.0d0) / (pth_c*cmax2_tc))
-    tau_perp = max(4.d0*dt, f_sat_perp*sig_perp*Te_c*courantpar**2*(mhd_gamma-1.0d0) / (pth_c*cmax2_tc))
-
-    ! ---- 7. Decompose current q onto current field direction ----
-    Qpar_proj = wCTprim1(q_(1),2)*bhat(1) + wCTprim1(q_(2),2)*bhat(2) + wCTprim1(q_(3),2)*bhat(3)
-
-    Fpar = f_sat_par*sig_par*bgradT
-    do k_tc = 1, ndir
-      Fperp(k_tc) = f_sat_perp*sig_perp*gradT_perp(k_tc)
-    end do
-#:if defined('EQUITHERMAL')
-    bgradT0 = bhat(1)*gradT0(1) + bhat(2)*gradT0(2) + bhat(3)*gradT0(3)
-    do k_tc = 1, ndir
-      gradT0(k_tc) = gradT0(k_tc) - bgradT0 * bhat(k_tc)
-    end do
-    gradTperp_mag = sqrt(gradT0(1)**2 + gradT0(2)**2 + gradT0(3)**2)
-    if (tc_kappa_par > 0.0d0) then
-      sig_par0 = tc_kappa_par
-    else
-      sig_par0 = tc_kappa0_par * Te_0**2.5d0
-    end if
-    if (tc_kappa_perp > 0.0d0) then
-      sig_perp0 = tc_kappa_perp
-    else
-      chi       = htc_Cchi * Bmag * Te_0**1.5d0 / wCTprim1(rho0_,2)
-      sig_perp0 = sig_par0 / (1.0d0 + chi**2)
-    end if
-    Fpar = Fpar - sig_par0*bgradT0 / (1.0d0 + abs(sig_par0*bgradT0)/q_sat0)
-    do k_tc = 1, ndir
-      Fperp(k_tc) = Fperp(k_tc) - sig_perp0*gradT0(k_tc) / (1.0d0 + abs(sig_perp0*gradTperp_mag)/q_sat0)
-    end do
-#:endif
-
-    ! ---- 8. Relax parallel and perpendicular parts, each at its own rate ----
-    do k_tc = 1, ndir
-      Qperp_proj_k = wCTprim1(q_(k_tc),2) - Qpar_proj * bhat(k_tc)
+      q_perp = wCTprim1(q_(k_tc),2) - q_par * bhat(k_tc)
       wnew(q_(k_tc)) = wnew(q_(k_tc)) &
-           - qdt*(Fpar + Qpar_proj)*bhat(k_tc)/tau_par  &
-           - qdt*(Fperp(k_tc) + Qperp_proj_k)/tau_perp
+           - qdt*(Fpar + q_par)*bhat(k_tc)/tau_par  &
+           - qdt*(Fperp(k_tc) + q_perp)/tau_perp
     end do
-
-    !---------------------------------
-    ! Field-aligned TC code here
-    !---------------------------------
 #:else
-    ! ---- 3. Parallel temperature gradient ----
-    Bmag2 = 0.0d0
-    bgradT = 0.0d0
-    do k_tc = 1, ndir
-      Bmag2  = Bmag2  + btc(k_tc)**2
-      bgradT = bgradT + btc(k_tc) * gradT(k_tc)
-    end do
-    Bmag       = sqrt(Bmag2)
-    Bmag2_safe = max(Bmag2, smalldouble**2)
-    bgradT     = bgradT * Bmag / Bmag2_safe
-
-    ! ---- 4. Conductivity ----
-    if (tc_kappa_par > 0.0d0) then
-      sig_par = tc_kappa_par
-    else
-      sig_par = tc_kappa0_par * Te_c**2.5d0
-    end if
-
-    ! ---- 5. Saturation and relaxation time ----
-    cf2_tc   = (Bmag2 + mhd_gamma*pth_c) / rho_c
-    cmax2_tc = 0.0d0
-    do k_tc = 1, ndim
-      cmax2_tc = max(cmax2_tc, 0.5d0*(cf2_tc + sqrt(abs( &
-           cf2_tc**2 - 4.0d0*mhd_gamma*pth_c*btc(k_tc)**2/rho_c**2))))
-    end do
-    q_sat     = 1.5d0 * rho_c * (pth_c / rho_c)**1.5d0
-    f_sat_par = 1.0d0 / (1.0d0 + abs(sig_par * bgradT) / q_sat)
-    tau_par   = max(4.d0*dt, f_sat_par*sig_par*Te_c*courantpar**2*(mhd_gamma-1.0d0) / (pth_c*cmax2_tc))
-
-    ! ---- 6. Relax scalar q_par towards saturated Spitzer target ----
-    Fpar = f_sat_par*sig_par*bgradT
-#:if defined('EQUITHERMAL')
-    bgradT0 = (btc(1)*gradT0(1) + btc(2)*gradT0(2) + btc(3)*gradT0(3)) * Bmag / Bmag2_safe
-    if (tc_kappa_par > 0.0d0) then
-      sig_par0 = tc_kappa_par
-    else
-      sig_par0 = tc_kappa0_par * Te_0**2.5d0
-    end if
-    Fpar = Fpar - sig_par0*bgradT0 / (1.0d0 + abs(sig_par0*bgradT0)/q_sat0)
-#:endif
     wnew(iw_q) = wnew(iw_q) - qdt*(Fpar + wCTprim1(iw_q,2))/tau_par
 #:endif
 #:endif
@@ -1108,6 +1001,56 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
   end if
 
 end subroutine addsource_compact
+
+#:if defined('HYPERTC')
+!> Central differences of T = p/rho, with density and pressure in slots irho, ip
+pure subroutine temperature_gradient(w1, w2, w3, irho, ip, dx, gradT)
+  ${GPU_ROUTINE_SEQ()}$
+  real(dp), intent(in)  :: w1(nw_phys,3), w2(nw_phys,3), w3(nw_phys,3)
+  integer,  intent(in)  :: irho, ip
+  real(dp), intent(in)  :: dx(1:ndim)
+  real(dp), intent(out) :: gradT(3)
+
+  gradT(1) = (w1(ip,3)/w1(irho,3) - w1(ip,1)/w1(irho,1)) / (2.d0*dx(1))
+  gradT(2) = (w2(ip,3)/w2(irho,3) - w2(ip,1)/w2(irho,1)) / (2.d0*dx(2))
+  gradT(3) = (w3(ip,3)/w3(irho,3) - w3(ip,1)/w3(irho,1)) / (2.d0*dx(3))
+
+end subroutine temperature_gradient
+
+!> Saturated Spitzer flux kappa grad T, along the field (Fpar) and across it
+!> (Fperp), and the conductivities after saturation
+pure subroutine conductive_flux(rho, p, gradT, bhat, Bmag, kap_par, kap_perp, Fpar, Fperp)
+  ${GPU_ROUTINE_SEQ()}$
+  real(dp), intent(in)  :: rho, p, gradT(3), bhat(3), Bmag
+  real(dp), intent(out) :: kap_par, kap_perp, Fpar, Fperp(3)
+  real(dp)              :: Te, q_sat, gradT_par, gradT_perp(3), chi
+
+  Te        = p/rho
+  q_sat     = 1.5d0*rho*Te**1.5d0
+  gradT_par = bhat(1)*gradT(1) + bhat(2)*gradT(2) + bhat(3)*gradT(3)
+
+  kap_par = tc_kappa_par
+  if (tc_kappa_par <= 0.0d0) kap_par = tc_kappa0_par*Te**2.5d0
+
+  kap_perp = 0.0d0
+  Fperp    = 0.0d0
+#:if defined('HYPERTC_ANISO')
+  gradT_perp = gradT - gradT_par*bhat
+  kap_perp   = tc_kappa_perp
+  if (tc_kappa_perp <= 0.0d0) then
+     chi      = htc_Cchi*Bmag*Te**1.5d0/rho
+     kap_perp = kap_par/(1.0d0 + chi**2)
+  end if
+  kap_perp = kap_perp/(1.0d0 + kap_perp*sqrt(gradT_perp(1)**2 + gradT_perp(2)**2 &
+       + gradT_perp(3)**2)/q_sat)
+  Fperp    = kap_perp*gradT_perp
+#:endif
+
+  kap_par = kap_par/(1.0d0 + kap_par*abs(gradT_par)/q_sat)
+  Fpar    = kap_par*gradT_par
+
+end subroutine conductive_flux
+#:endif
 #:enddef
 
 #:if GEOM == 'spherical'
@@ -1272,12 +1215,14 @@ end subroutine addsource_geometry
   pure subroutine to_primitive(u)
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp)                :: rho
 
-    u(iw_mom(1))=u(iw_mom(1))/${RHO('u')}$
-    u(iw_mom(2))=u(iw_mom(2))/${RHO('u')}$
-    u(iw_mom(3))=u(iw_mom(3))/${RHO('u')}$
+    rho = ${RHO('u')}$
+    u(iw_mom(1))=u(iw_mom(1))/rho
+    u(iw_mom(2))=u(iw_mom(2))/rho
+    u(iw_mom(3))=u(iw_mom(3))/rho
     u(iw_e)=gamma_1*(u(iw_e)-0.5_dp*&
-      (${RHO('u')}$*(u(iw_mom(1))**2+u(iw_mom(2))**2+u(iw_mom(3))**2)+&
+      (rho*(u(iw_mom(1))**2+u(iw_mom(2))**2+u(iw_mom(3))**2)+&
        u(iw_mag(1))**2+u(iw_mag(2))**2+u(iw_mag(3))**2))
 
   end subroutine to_primitive
@@ -1287,15 +1232,17 @@ end subroutine addsource_geometry
   pure subroutine to_conservative(u)
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp)                :: rho
 
+    rho = ${RHO('u')}$
     ! Compute energy from pressure and kinetic energy
     u(iw_e)=u(iw_e)*inv_gamma_1+0.5_dp*&
-      (${RHO('u')}$*(u(iw_mom(1))**2+u(iw_mom(2))**2+u(iw_mom(3))**2)+&
+      (rho*(u(iw_mom(1))**2+u(iw_mom(2))**2+u(iw_mom(3))**2)+&
        u(iw_mag(1))**2+u(iw_mag(2))**2+u(iw_mag(3))**2)
     ! Compute momentum from density and velocity components
-    u(iw_mom(1))=${RHO('u')}$*u(iw_mom(1))
-    u(iw_mom(2))=${RHO('u')}$*u(iw_mom(2))
-    u(iw_mom(3))=${RHO('u')}$*u(iw_mom(3))
+    u(iw_mom(1))=rho*u(iw_mom(1))
+    u(iw_mom(2))=rho*u(iw_mom(2))
+    u(iw_mom(3))=rho*u(iw_mom(3))
 
   end subroutine to_conservative
 #:enddef
@@ -1314,6 +1261,51 @@ end subroutine addsource_geometry
 #:enddef
 #:endif
 
+#:if defined('B0SPLIT')
+#:def to_total()
+  !> Turn a split primitive state into the total one, with an empty background
+  pure subroutine to_total(u)
+    ${GPU_ROUTINE_SEQ()}$
+    real(dp), intent(inout) :: u(nw_phys)
+
+    u(iw_mag(1:3)) = u(iw_mag(1:3)) + u(b0_:b0_+2)
+#:if defined('EQUISPLIT')
+    call add_equilibrium(u)
+#:endif
+    u(nw_flux+1:nw_phys) = 0.0_dp
+
+  end subroutine to_total
+#:enddef
+
+#:def to_split_flux()
+  !> Turn the flux of the total state into that of the split one; u supplies
+  !> the background at the face
+  pure subroutine to_split_flux(F, u, flux_dim)
+    use mod_global_parameters, only: cmax_global
+    ${GPU_ROUTINE_SEQ()}$
+    real(dp), intent(inout) :: F(nw_flux)
+    real(dp), intent(in)    :: u(nw_phys)
+    integer,  intent(in)    :: flux_dim
+    real(dp)                :: b0(3), ptotal0
+    integer                 :: idir
+
+    b0(1:3) = u(b0_:b0_+2)
+    ptotal0 = 0.5_dp*(b0(1)**2 + b0(2)**2 + b0(3)**2)
+#:if defined('EQUISPLIT')
+    ptotal0 = ptotal0 + u(p0_)
+#:endif
+
+    do idir = 1, 3
+       F(iw_mom(idir)) = F(iw_mom(idir)) + b0(flux_dim)*b0(idir)
+       if (idir /= flux_dim) F(iw_e) = F(iw_e) - b0(idir)*F(iw_mag(idir))
+    end do
+    F(iw_mom(flux_dim)) = F(iw_mom(flux_dim)) - ptotal0
+    F(psi_) = F(psi_) - cmax_global**2*b0(flux_dim)
+
+  end subroutine to_split_flux
+#:enddef
+#:endif
+
 #:def fix_prim_state()
   !> Make a reconstructed primitive face state admissible before it is handed
   !> to the Riemann solver. The MUSCL reconstruction limits every slot of the
@@ -1326,9 +1318,16 @@ end subroutine addsource_geometry
   pure subroutine fix_prim_state(u)
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp)                :: rho_min, p_min
 
-    u(iw_rho) = max(u(iw_rho), mhd_small_density#{if defined('EQUISPLIT')}# - u(rho0_)#{endif}#)
-    u(iw_e)   = max(u(iw_e),   mhd_small_pressure#{if defined('EQUISPLIT')}# - u(p0_)#{endif}#)
+    rho_min = mhd_small_density
+    p_min   = mhd_small_pressure
+#:if defined('EQUISPLIT')
+    rho_min = rho_min - u(rho0_)
+    p_min   = p_min - u(p0_)
+#:endif
+    u(iw_rho) = max(u(iw_rho), rho_min)
+    u(iw_e)   = max(u(iw_e),   p_min)
 
   end subroutine fix_prim_state
 #:enddef
@@ -1374,80 +1373,54 @@ end subroutine addsource_geometry
     real(dp), intent(in)  :: xC(1:ndim)
     integer, intent(in)   :: flux_dim
     real(dp), intent(out) :: flux(nw_flux)
-    real(dp)              :: ptotal, b0(3), bt(3)
-#:if defined('HYPERTC') and not defined('HYPERTC_ANISO')
-    real(dp)              :: Bmag2_tc, Bmag_tc
-#:endif
+    real(dp)              :: rho, p1, v(3), b0(3), b1(3), bt(3)
+    real(dp)              :: vn, btn, ekin, emag, ptotal
+    integer               :: idir
 
+    rho     = ${RHO('u')}$
+    p1      = u(iw_e)
+    v(1:3)  = u(iw_mom(1:3))
+    b1(1:3) = u(iw_mag(1:3))
     b0(1:3) = u(b0_:b0_+2)
-    bt(1:3) = u(iw_mag(1:3)) + b0(1:3)
+    bt(1:3) = b0(1:3) + b1(1:3)
+    vn      = v(flux_dim)
+    btn     = bt(flux_dim)
 
-    ! Hyperbolic TC field geometry
-#:if defined('HYPERTC') and not defined('HYPERTC_ANISO')
-    Bmag2_tc = bt(1)**2 + bt(2)**2 + bt(3)**2
-    Bmag_tc  = sqrt(max(Bmag2_tc, smalldouble**2))
-#:endif
+    ekin   = 0.5_dp*rho*(v(1)**2 + v(2)**2 + v(3)**2)
+    emag   = 0.5_dp*(b1(1)**2 + b1(2)**2 + b1(3)**2)
+    ptotal = p1 + emag + b0(1)*b1(1) + b0(2)*b1(2) + b0(3)*b1(3)
 
-#:if defined('MHD_ENERGY_ONLY')
-    flux = 0.0_dp
-#:if defined('HYPERTC_ANISO')
-    flux(iw_e) = u(iw_qvec(flux_dim))
-#:elif defined('HYPERTC')
-    flux(iw_e) = u(iw_q) * bt(flux_dim) / Bmag_tc
-#:endif
-    return
-#:endif
+    flux(iw_rho) = rho*vn
 
-    ! Density flux
-    flux(iw_rho)=${RHO('u')}$*u(iw_mom(flux_dim))
+    do idir = 1, 3
+       flux(iw_mom(idir)) = rho*v(idir)*vn - btn*b1(idir) - b1(flux_dim)*b0(idir)
+       flux(iw_mag(idir)) = vn*bt(idir) - btn*v(idir)
+    end do
+    flux(iw_mom(flux_dim)) = flux(iw_mom(flux_dim)) + ptotal
 
-    ! Momentum flux with pressure term, without the B0 B0 stress
-    flux(iw_mom(1))=${RHO('u')}$*u(iw_mom(1))*u(iw_mom(flux_dim))-&
-      bt(flux_dim)*u(iw_mag(1))-u(iw_mag(flux_dim))*b0(1)
-    flux(iw_mom(2))=${RHO('u')}$*u(iw_mom(2))*u(iw_mom(flux_dim))-&
-      bt(flux_dim)*u(iw_mag(2))-u(iw_mag(flux_dim))*b0(2)
-    flux(iw_mom(3))=${RHO('u')}$*u(iw_mom(3))*u(iw_mom(flux_dim))-&
-      bt(flux_dim)*u(iw_mag(3))-u(iw_mag(flux_dim))*b0(3)
-    ptotal=u(iw_e)+u(iw_mag(1))*bt(1)+u(iw_mag(2))*bt(2)+u(iw_mag(3))*bt(3)-&
-      0.5_dp*(u(iw_mag(1))**2+u(iw_mag(2))**2+u(iw_mag(3))**2)
-    flux(iw_mom(flux_dim))=flux(iw_mom(flux_dim))+ptotal
-
-    ! Energy flux: v_n (e1 + ptotal) - B_n (v.B1), e1 = p/(gamma-1) + kinetic + B1^2/2
-    flux(iw_e)=u(iw_mom(flux_dim))*(u(iw_e)*inv_gamma_1+0.5_dp*&
-      ${RHO('u')}$*(u(iw_mom(1))**2+u(iw_mom(2))**2+u(iw_mom(3))**2)+&
-      ptotal+0.5_dp*(u(iw_mag(1))**2+u(iw_mag(2))**2+u(iw_mag(3))**2))-bt(flux_dim)*&
-      (u(iw_mag(1))*u(iw_mom(1))+u(iw_mag(2))*u(iw_mom(2))+u(iw_mag(3))*u(iw_mom(3)))
-
+    flux(iw_e) = vn*(p1*inv_gamma_1 + ekin + emag + ptotal) &
+         - btn*(v(1)*b1(1) + v(2)*b1(2) + v(3)*b1(3))
 #:if defined('EQUISPLIT')
     ! enthalpy flux of p0
-    flux(iw_e)=flux(iw_e)+u(iw_mom(flux_dim))*u(p0_)*(inv_gamma_1+1.0_dp)
+    flux(iw_e) = flux(iw_e) + vn*u(p0_)*(inv_gamma_1 + 1.0_dp)
 #:endif
 
-    ! Magnetic flux
-    flux(iw_mag(1))=u(iw_mom(flux_dim))*bt(1)-bt(flux_dim)*u(iw_mom(1))
-    flux(iw_mag(2))=u(iw_mom(flux_dim))*bt(2)-bt(flux_dim)*u(iw_mom(2))
-    flux(iw_mag(3))=u(iw_mom(flux_dim))*bt(3)-bt(flux_dim)*u(iw_mom(3))
+    ! GLM
+    flux(iw_mag(flux_dim)) = u(psi_)
+    flux(psi_)             = cmax_global**2*b1(flux_dim)
 
-    ! GLM psi flux
-    flux(iw_mag(flux_dim))=u(psi_)
-      !f_i[psi]=Ch^2*b_{i} Eq. 24e and Eq. 38c Dedner et al 2002 JCP, 175, 645
-    flux(psi_)=cmax_global**2*u(iw_mag(flux_dim))
-
-    ! Tracer flux. Note that tracers stay conservative.
 #:if defined('N_TRACER')
   #:for i in range(1, N_TRACER_+1)
-      flux(tracer(${i}$)) = u(tracer(${i}$)) * u(iw_mom(flux_dim))
+    flux(tracer(${i}$)) = u(tracer(${i}$))*vn
   #:endfor
 #:endif
 
-    ! Hyperbolic TC fluxes
 #:if defined('HYPERTC_ANISO')
-    flux(iw_e)       = flux(iw_e) + u(iw_qvec(flux_dim))
-    flux(iw_qvec(1)) = 0.0_dp
-    flux(iw_qvec(2)) = 0.0_dp
-    flux(iw_qvec(3)) = 0.0_dp
+    flux(iw_e)         = flux(iw_e) + u(iw_qvec(flux_dim))
+    flux(iw_qvec(1:3)) = 0.0_dp
 #:elif defined('HYPERTC')
-    flux(iw_e) = flux(iw_e) + u(iw_q) * bt(flux_dim) / Bmag_tc
+    flux(iw_e) = flux(iw_e) + u(iw_q)*btn &
+         /sqrt(max(bt(1)**2 + bt(2)**2 + bt(3)**2, smalldouble**2))
     flux(iw_q) = 0.0_dp
 #:endif
 
@@ -1577,7 +1550,10 @@ pure real(dp) function get_pthermal(w, x) result(pth)
   real(dp), intent(in)  :: x(1:ndim)
 
   pth = gamma_1*(w(iw_e)-0.5_dp*sum(w(iw_mom(:))**2)/${RHO('w')}$ &
-       -0.5_dp*(w(iw_mag(1))**2+w(iw_mag(2))**2+w(iw_mag(3))**2))#{if defined('EQUISPLIT')}# + w(p0_)#{endif}#
+       -0.5_dp*(w(iw_mag(1))**2+w(iw_mag(2))**2+w(iw_mag(3))**2))
+#:if defined('EQUISPLIT')
+  pth = pth + w(p0_)
+#:endif
 end function get_pthermal
 #:enddef
 
@@ -1787,57 +1763,6 @@ subroutine hllc_star_flux(uK, fK, sK, unK, s_star, whll, flux_dim, F)
   F = fK + sK*(ustar - uK(1:nw_flux))
 
 end subroutine hllc_star_flux
-
-#:if defined('B0SPLIT')
-!> hllc_flux in the total field, converted to the split form:
-!> F(e1) = F(e) - B0_t.F(B_t), F(m_i) = F_tot(m_i) + B0_n B0_i - delta_in B0^2/2.
-!> uL/uR are primitive on entry and conservative on exit.
-subroutine hllc_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
-  use mod_global_parameters, only: cmax_global
-  ${GPU_ROUTINE_SEQ()}$
-  real(dp), intent(inout) :: uL(nw_phys), uR(nw_phys)
-  real(dp), intent(in)    :: xC(ndim)
-  real(dp), intent(in)    :: sL, sR
-  integer,  intent(in)    :: flux_dim
-  real(dp), intent(out)   :: F(nw_flux)
-  logical,  intent(out)   :: degenerate
-
-  real(dp) :: utL(nw_phys), utR(nw_phys), ftl(nw_flux), ftr(nw_flux)
-  real(dp) :: b0(3)
-  integer  :: idir
-
-  b0(1:3) = uL(b0_:b0_+2)
-  utL = uL
-  utR = uR
-  utL(iw_mag(1:3)) = utL(iw_mag(1:3)) + b0(1:3)
-  utR(iw_mag(1:3)) = utR(iw_mag(1:3)) + b0(1:3)
-  utL(b0_:b0_+2) = 0._dp
-  utR(b0_:b0_+2) = 0._dp
-#:if defined('EQUISPLIT')
-  call add_equilibrium(utL)
-  call add_equilibrium(utR)
-  utL(rho0_:p0_) = 0._dp
-  utR(rho0_:p0_) = 0._dp
-#:endif
-  call get_flux(utL, xC, flux_dim, ftl)
-  call get_flux(utR, xC, flux_dim, ftr)
-  ftl(psi_) = cmax_global**2*uL(iw_mag(flux_dim))
-  ftr(psi_) = cmax_global**2*uR(iw_mag(flux_dim))
-
-  call hllc_flux(utL, utR, ftl, ftr, sL, sR, flux_dim, F, degenerate)
-
-  call to_conservative(uL)
-  call to_conservative(uR)
-  if (degenerate) return
-
-  do idir = 1, 3
-     if (idir /= flux_dim) F(iw_e) = F(iw_e) - b0(idir)*F(iw_mag(idir))
-     F(iw_mom(idir)) = F(iw_mom(idir)) + b0(flux_dim)*b0(idir)
-  end do
-  F(iw_mom(flux_dim)) = F(iw_mom(flux_dim)) - 0.5_dp*(b0(1)**2 + b0(2)**2 + b0(3)**2)#{if defined('EQUISPLIT')}# - uL(p0_)#{endif}#
-
-end subroutine hllc_flux_b0
-#:endif
 #:enddef
 
 
@@ -2075,57 +2000,6 @@ subroutine hlld_double_star_state(usL, usR, side, bx, flux_dim, uss)
   uss(iw_e) = uss(iw_e) + side*sqK*(vdotb_s - vdotb_ss)*sgn
 
 end subroutine hlld_double_star_state
-
-#:if defined('B0SPLIT')
-!> hlld_flux in the total field, converted to the split form:
-!> F(e1) = F(e) - B0_t.F(B_t), F(m_i) = F_tot(m_i) + B0_n B0_i - delta_in B0^2/2.
-!> uL/uR are primitive on entry and conservative on exit.
-subroutine hlld_flux_b0(uL, uR, xC, sL, sR, flux_dim, F, degenerate)
-  use mod_global_parameters, only: cmax_global
-  ${GPU_ROUTINE_SEQ()}$
-  real(dp), intent(inout) :: uL(nw_phys), uR(nw_phys)
-  real(dp), intent(in)    :: xC(ndim)
-  real(dp), intent(in)    :: sL, sR
-  integer,  intent(in)    :: flux_dim
-  real(dp), intent(out)   :: F(nw_flux)
-  logical,  intent(out)   :: degenerate
-
-  real(dp) :: utL(nw_phys), utR(nw_phys), ftl(nw_flux), ftr(nw_flux)
-  real(dp) :: b0(3)
-  integer  :: idir
-
-  b0(1:3) = uL(b0_:b0_+2)
-  utL = uL
-  utR = uR
-  utL(iw_mag(1:3)) = utL(iw_mag(1:3)) + b0(1:3)
-  utR(iw_mag(1:3)) = utR(iw_mag(1:3)) + b0(1:3)
-  utL(b0_:b0_+2) = 0._dp
-  utR(b0_:b0_+2) = 0._dp
-#:if defined('EQUISPLIT')
-  call add_equilibrium(utL)
-  call add_equilibrium(utR)
-  utL(rho0_:p0_) = 0._dp
-  utR(rho0_:p0_) = 0._dp
-#:endif
-  call get_flux(utL, xC, flux_dim, ftl)
-  call get_flux(utR, xC, flux_dim, ftr)
-  ftl(psi_) = cmax_global**2*uL(iw_mag(flux_dim))
-  ftr(psi_) = cmax_global**2*uR(iw_mag(flux_dim))
-
-  call hlld_flux(utL, utR, ftl, ftr, sL, sR, flux_dim, F, degenerate)
-
-  call to_conservative(uL)
-  call to_conservative(uR)
-  if (degenerate) return
-
-  do idir = 1, 3
-     if (idir /= flux_dim) F(iw_e) = F(iw_e) - b0(idir)*F(iw_mag(idir))
-     F(iw_mom(idir)) = F(iw_mom(idir)) + b0(flux_dim)*b0(idir)
-  end do
-  F(iw_mom(flux_dim)) = F(iw_mom(flux_dim)) - 0.5_dp*(b0(1)**2 + b0(2)**2 + b0(3)**2)#{if defined('EQUISPLIT')}# - uL(p0_)#{endif}#
-
-end subroutine hlld_flux_b0
-#:endif
 #:enddef
 
 

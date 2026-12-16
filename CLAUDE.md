@@ -437,7 +437,7 @@ gamma p0/(gamma-1) v_n; the sources are rho1 **g** and
 rho **v**.**g** - **J0**.(**v** x **B**), without **J0** x **B0**.
 `phys_to_conserved`/`phys_to_primitive` evaluate `usr_equilibrium` through a
 pointer, as a case may have zeroed the slots. HLLC/HLLD solve in the full
-state and p0 is taken off the momentum flux afterwards. `check_b0_split` also
+state and p0 is taken off the momentum flux afterwards. `check_background` also
 checks the force balance. Tests: `tests/mhd/equi_split`,
 `equi_split_cylindrical`, `equi_split_spherical`; walls holding a fixed state
 must be out of reach of the blob, or split and unsplit runs stop converging

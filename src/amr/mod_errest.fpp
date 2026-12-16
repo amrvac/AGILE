@@ -35,30 +35,41 @@ contains
 
   end subroutine errest
 
-#:if defined('B0SPLIT')
-#! Total field and its energy
-#:set EB0 = lambda i, k: 'bg(1)%w({0}, b0_+{1}, igrid)*(0.5d0*bg(1)%w({0}, b0_+{1}, igrid)+bg(1)%w({0}, iw_mag({2}), igrid))'.format(i, k, k+1)
-#:set WTOT = lambda i: '(bg(1)%w(' + i + ', iflag, igrid)+fbg*bg(1)%w(' + i + ', ibg, igrid)+febg*(' + '+'.join(EB0(i, k) for k in range(3)) + '))'
-#:else
-#:set WTOT = lambda i: 'bg(1)%w(' + i + ', iflag, igrid)'
-#:endif
-  subroutine lohner_grid()
-    use mod_forest, only: coarsen, refine
+  !> Value of variable iw the criterion looks at: B and e are the total ones
+  pure double precision function total_w(ix, iw, igrid)
     use mod_global_parameters
 #:if defined('B0SPLIT')
     use mod_physics_vars, only: b0_
 #:endif
+    ${GPU_ROUTINE_SEQ()}$
+    integer, intent(in) :: ix(3), iw, igrid
+#:if defined('B0SPLIT')
+    double precision    :: b0(3), b1(3)
+#:endif
+
+    total_w = bg(1)%w(ix(1), ix(2), ix(3), iw, igrid)
+#:if defined('B0SPLIT')
+    if (iw >= iw_mag(1) .and. iw <= iw_mag(3)) then
+       total_w = total_w + bg(1)%w(ix(1), ix(2), ix(3), b0_+iw-iw_mag(1), igrid)
+    else if (iw == iw_e) then
+       b0 = bg(1)%w(ix(1), ix(2), ix(3), b0_:b0_+2, igrid)
+       b1 = bg(1)%w(ix(1), ix(2), ix(3), iw_mag(1):iw_mag(3), igrid)
+       total_w = total_w + 0.5d0*(b0(1)**2 + b0(2)**2 + b0(3)**2) &
+            + b0(1)*b1(1) + b0(2)*b1(2) + b0(3)*b1(3)
+    end if
+#:endif
+  end function total_w
+
+  subroutine lohner_grid()
+    use mod_forest, only: coarsen, refine
+    use mod_global_parameters
 
     integer                            :: igrid, iigrid
     integer                            :: iflag, idims1, idims2, level
-    integer                            :: ix1, ix2, ix3
+    integer                            :: ix1, ix2, ix3, ix(3), e1(3), e2(3)
     double precision                   :: threshold, error, numerator, denominator
     logical                            :: refineflag, coarsenflag
     double precision, parameter        :: epsilon=1.0d-6
-#:if defined('B0SPLIT')
-    integer                            :: ibg
-    double precision                   :: fbg, febg
-#:endif
 
     ${GPU_PARALLEL_LOOP_GANG("private(igrid,level,threshold,refineflag,coarsenflag)")}$
     do iigrid=1,igridstail; igrid=igrids(iigrid);
@@ -68,26 +79,16 @@ contains
 
       refineflag  = .false.
       coarsenflag = .true.
-      ${GPU_LOOP_VECTOR("collapse(3) reduction(.or.:refineflag) reduction(.and.:coarsenflag) private(error,numerator,denominator,iflag,idims1,idims2" + (",ibg,fbg,febg)" if defined('B0SPLIT') else ")"))}$
+      ${GPU_LOOP_VECTOR("collapse(3) reduction(.or.:refineflag) reduction(.and.:coarsenflag) private(error,numerator,denominator,iflag,idims1,idims2,ix,e1,e2)")}$
       do ix3 = ixMlo3, ixMhi3
          do ix2 = ixMlo2, ixMhi2
             do ix1 = ixMlo1, ixMhi1
 
+               ix    = [ix1, ix2, ix3]
                error = zero
                ${GPU_LOOP_SEQ()}$
                do iflag = 1, nw
                   if(w_refine_weight(iflag)==0.d0) cycle
-#:if defined('B0SPLIT')
-                  ibg  = iflag
-                  fbg  = 0.0d0
-                  febg = 0.0d0
-                  if (iflag >= iw_mag(1) .and. iflag <= iw_mag(3)) then
-                     ibg = b0_ + iflag - iw_mag(1)
-                     fbg = 1.0d0
-                  else if (iflag == iw_e) then
-                     febg = 1.0d0
-                  end if
-#:endif
 
                   numerator   = zero
                   denominator = zero
@@ -95,33 +96,19 @@ contains
                   do idims1 = 1, ndim
                      do idims2 = 1, ndim
 
-                        numerator = numerator + &
-                             ( &
-                             ( ${WTOT('ix1+kr(1,idims2)+kr(1,idims1), ix2+kr(2,idims2)+kr(2,idims1), ix3+kr(3,idims2)+kr(3,idims1)')}$    &
-                             - ${WTOT('ix1-kr(1,idims2)+kr(1,idims1), ix2-kr(2,idims2)+kr(2,idims1), ix3-kr(3,idims2)+kr(3,idims1)')}$ )  &
-                             - &
-                             ( ${WTOT('ix1+kr(1,idims2)-kr(1,idims1), ix2+kr(2,idims2)-kr(2,idims1), ix3+kr(3,idims2)-kr(3,idims1)')}$    &
-                             - ${WTOT('ix1-kr(1,idims2)-kr(1,idims1), ix2-kr(2,idims2)-kr(2,idims1), ix3-kr(3,idims2)-kr(3,idims1)')}$ )  &
-                             )**2
+                        e1 = kr(1:3,idims1)
+                        e2 = kr(1:3,idims2)
 
-                        denominator = denominator + &
-                             ( &
-                             abs( &
-                             ${WTOT('ix1+2*kr(1,idims1), ix2+2*kr(2,idims1), ix3+2*kr(3,idims1)')}$ &
-                             - ${WTOT('ix1, ix2, ix3')}$ &
-                             ) &
-                             + abs( &
-                             ${WTOT('ix1, ix2, ix3')}$ &
-                             - ${WTOT('ix1-2*kr(1,idims1), ix2-2*kr(2,idims1), ix3-2*kr(3,idims1)')}$ &
-                             ) &
+                        numerator = numerator + ( &
+                             (total_w(ix+e2+e1, iflag, igrid) - total_w(ix-e2+e1, iflag, igrid)) &
+                             - (total_w(ix+e2-e1, iflag, igrid) - total_w(ix-e2-e1, iflag, igrid)) )**2
+
+                        denominator = denominator + ( &
+                             abs(total_w(ix+2*e1, iflag, igrid) - total_w(ix, iflag, igrid)) &
+                             + abs(total_w(ix, iflag, igrid) - total_w(ix-2*e1, iflag, igrid)) &
                              + amr_wavefilter(level) * ( &
-                             ( abs( ${WTOT('ix1+kr(1,idims1)+kr(1,idims2), ix2+kr(2,idims1)+kr(2,idims2), ix3+kr(3,idims1)+kr(3,idims2)')}$ )   &
-                             + abs( ${WTOT('ix1-kr(1,idims1)+kr(1,idims2), ix2-kr(2,idims1)+kr(2,idims2), ix3-kr(3,idims1)+kr(3,idims2)')}$ ) ) &
-                             + &
-                             ( abs( ${WTOT('ix1+kr(1,idims1)-kr(1,idims2), ix2+kr(2,idims1)-kr(2,idims2), ix3+kr(3,idims1)-kr(3,idims2)')}$ )   &
-                             + abs( ${WTOT('ix1-kr(1,idims1)-kr(1,idims2), ix2-kr(2,idims1)-kr(2,idims2), ix3-kr(3,idims1)-kr(3,idims2)')}$ ) ) &
-                             ) &
-                             )**2
+                             (abs(total_w(ix+e1+e2, iflag, igrid)) + abs(total_w(ix-e1+e2, iflag, igrid))) &
+                             + (abs(total_w(ix+e1-e2, iflag, igrid)) + abs(total_w(ix-e1-e2, iflag, igrid))) ) )**2
                      end do
                   end do
 

@@ -94,7 +94,7 @@ contains
     use mod_comm_lib, only: comm_start, comm_finalize,mpistop
     use mod_geometry, only: set_coordinate_system_from_config, sync_geometry_host
 #:if defined('B0SPLIT')
-    use mod_amr_solution_node, only: check_b0_split
+    use mod_check_background, only: check_background
 #:endif
 
 
@@ -255,7 +255,7 @@ contains
     end if
 
 #:if defined('B0SPLIT')
-    call check_b0_split()
+    call check_background()
 #:endif
 
   !FIXME:
