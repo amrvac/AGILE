@@ -132,7 +132,7 @@ contains
     ${GPU_ROUTINE_SEQ()}$
     double precision, intent(in)            :: x(3)
     double precision, intent(out)           :: ginv(3,3)
-    double precision, optional, intent(out) :: sqrtgamma
+    
     ! .. local ..
     double precision                        :: g(3,3), det
     !-----------------------------------------------------------------------------
@@ -177,18 +177,17 @@ contains
    end subroutine get_sqrtgamma
 
   subroutine get_gammainv_component_numerical(iin,jin,x,ginv,iszero,&
-     dginvdk_iszero,dginvdk,kdir)
+     dginvdk_iszero)
     ${GPU_ROUTINE_SEQ()}$
     ! One component gamma^{iin,jin} of the inverse spatial metric and, on
     ! request, its derivative d_k gamma^{ij} (k = kdir, which must then be
     ! given).
 
     integer, intent(in)                      :: iin,jin
-    integer, optional, intent(in)            :: kdir
     double precision, intent(in)             :: x(3)
     double precision, intent(out)            :: ginv
-    logical, optional, intent(out)           :: iszero, dginvdk_iszero
-    double precision, optional, intent(out)  :: dginvdk
+    logical, optional, intent(out)           :: iszero
+
     ! .. local ..
     double precision                         :: gi(3,3), dummy, dg
     integer                                  :: l, m
@@ -198,19 +197,9 @@ contains
     ginv = gi(iin,jin)
 
     if (present(iszero)) iszero = .false. !At least we cant tell with certainty
-    if (present(dginvdk_iszero)) dginvdk_iszero = .false. !At least we cant tell with certainty
 
-   !  if (present(dginvdk)) then
-   !     ! d_k gamma^{ij} = - gamma^{il} (d_k gamma_{lm}) gamma^{mj}
-   !     dginvdk = 0.0d0
-   !     do m=1,3
-   !        do l=1,3
-   !           call get_g_component(l,m,x1,x2,x3,dummy,dgdk=dg,kdir=kdir)
-   !           dginvdk = dginvdk - gi(iin,l)*dg*gi(m,jin)
-   !        end do
-   !     end do
-   !  end if
 
+ 
   end subroutine get_gammainv_component_numerical
   !=============================================================================
 
@@ -525,20 +514,16 @@ contains
 
     ! .. local ..
     integer                :: is1
-    logical, save          :: initialize=.true.
+
     double precision               :: tmp 
     double precision               :: xloc(3)
-    double precision               :: s1(-1:1)
+    double precision              :: s1(-1:1)
     !-----------------------------------------------------------------------------
 
-    if (initialize) then 
-       ! fill matrices for Simpsons rule:
-       
-        s1= (/1.0d0,4.0d0,1.0d0/)
-       
-       initialize = .false.
-    end if
 
+   ! fill matrices for Simpsons rule:
+   
+   s1= (/1.0d0,4.0d0,1.0d0/)
 
 
    integral = 0.0d0

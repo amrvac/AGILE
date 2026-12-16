@@ -554,7 +554,7 @@
     real(dp) :: alpha, beta(3)
     integer  :: i
     real(dp) :: rho, mu, lfac, tau, p, small_b_sqr
-    real(dp) :: sqrtgamma
+
 
     
     rho = u(iw_rho)
@@ -636,9 +636,6 @@
     #:endfor
     #:endif
 
-    call get_sqrtgamma(xC, sqrtgamma)
-
-    flux = flux*sqrtgamma
 
     end subroutine get_flux
 
@@ -660,7 +657,7 @@ subroutine get_cminmax(u, x, flux_dim, cmin, cmax)
   real(dp), intent(out) :: cmin, cmax
 
   real(dp) :: rhoh, b_sqr, c_s_sqr, small_b_sqr, v_dot_b, v_a_sqr, v_sqr
-  real(dp) :: theta, h
+  real(dp) :: theta, h, E
   real(dp) :: cms_sqr
   real(dp) :: A, B, root, c_light
   real(dp) :: v_u(3), v_d(3), b_u(3)
@@ -672,9 +669,9 @@ subroutine get_cminmax(u, x, flux_dim, cmin, cmax)
   if (.not. grmhd_eos) then
     c_s_sqr = grmhd_gamma*u(iw_e)/rhoh
   else 
-    h = 1/(u(mu_)*u(lfac_))
     theta = u(iw_e)/u(iw_rho)
-    c_s_sqr = theta*(5*h - 8*theta)/3*h/(h - theta)
+    E = theta/(grmhd_gamma-1) + sqrt((theta/(grmhd_gamma-1))**2 + 1)
+    c_s_sqr = u(iw_e)*((grmhd_gamma+1) + (grmhd_gamma-1)/E**2)/(2*rhoh)
   end if
 
   do i=1, 3
@@ -787,7 +784,7 @@ end subroutine addsource_local
 #:enddef
 
 #:def addsource_compact()
-subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, qt, wnew, x, dx, &
+subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, xs1, xs2, xs3 qt, wnew, x, dx, &
      qsourcesplit)
   use mod_metric, only: get_alpha, get_gammainv_matrix
   ${GPU_ROUTINE_SEQ()}$
@@ -795,6 +792,7 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, q
   real(dp), intent(in)     :: qdt, dtfactor, qtC, qt
   real(dp), intent(in)     :: wCTprim1(nw_phys,3),wCTprim2(nw_phys,3),wCTprim3(nw_phys,3)
   real(dp), intent(in)     :: x(3), dx(3)
+  real(dp), intent(in)     :: xs1(3), xs2(3), xs3(3)
   real(dp), intent(inout)  :: wnew(nw_phys)
   logical, intent(in)      :: qsourcesplit
   ! .. local ..
@@ -805,7 +803,7 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, q
   real(dp)                 :: dpsi(3)
   real(dp)                 :: alpha
   real(dp)                 :: source
-  real(dp)                 :: sqrtgamma
+
 
   if (.not. qsourcesplit) then 
      !---------------------------------
@@ -825,7 +823,7 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, q
 
     call get_alpha(x, alpha)
 
-    call get_sqrtgamma(x, sqrtgamma)
+
     
     do idir=1,3
       source= 0.0d0
@@ -833,7 +831,7 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, q
         source = source + gamma_inv(j,idir)*dpsi(j)
       end do
 
-      wnew(iw_mag(idir)) = wnew(iw_mag(idir)) - qdt* alpha * source*sqrtgamma
+      wnew(iw_mag(idir)) = wnew(iw_mag(idir)) - qdt* alpha * source
     end do
 
 
@@ -930,160 +928,7 @@ subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
 end subroutine estimate_speeds_minmax
 #:enddef
 
-#:if GEOM == 'spherical'
-!> Curvature source terms for spherical coordinates, with the pressure
-!> gradient folded into the flux divergence, as in this fork's srhd and mhd
-!> addsource_geometry. The non-pressure spatial stress is
-!>
-!>   T^ij = W v^i v^j - (v.B) (B^i v^j + v^i B^j) - B^i B^j / lfac^2,
-!>   W    = rho h lfac^2 + B^2,
-!>
-!> the same tensor get_flux builds, and the total pressure is
-!> ptot = p + (B^2/lfac^2 + (v.B)^2)/2. B here is the lab-frame field: this
-!> T^ij is the covariant (rho h + b^2) u^i u^j - b^i b^j expanded with
-!> b^i = B^i/lfac + lfac (v.B) v^i and b^2 = B^2/lfac^2 + (v.B)^2, where the
-!> lfac^2 (v.B)^2 v^i v^j pieces cancel - so W carries the lab-frame B^2, not
-!> the comoving b^2, and only ptot takes b^2. With B = 0 these reduce to srhd's
-!> terms (W v^i v^j = xi u^i u^j / lfac^2); with lfac = 1 and the (v.B) terms
-!> dropped, to mhd's. The induction and GLM psi terms are mhd's unchanged,
-!> since the induction equation is the same in both. wprim(iw_mom(:)) holds
-!> the spatial four-velocity u^i = lfac*v^i, as in srhd. Every geometric
-!> prefactor is the discrete dAdV = (A_upper - A_lower)/dV rather than the
-!> continuous 2/r and cot(theta)/r: for the metrics fill_geometry_device
-!> builds, dAdV(1) = 2*<1/r> and dAdV(2) = <cot(theta)/r> exactly, so these
-!> terms are well balanced and independent of where in the cell bgeo%x sits.
-#:def addsource_geometry()
-subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
-  ${GPU_ROUTINE_SEQ()}$
 
-  real(dp), intent(in)     :: qdt
-  !> primitive variables (rho, spatial four-velocity, pressure, B, psi, mu,
-  !> lfac) at the current stage
-  real(dp), intent(in)     :: wprim(nw_phys)
-  !> cell-centre coordinates (r, theta, phi); unused - every geometric factor
-  !> comes from dAdV, see the note above
-  real(dp), intent(in)     :: x(1:ndim)
-  !> (upper minus lower face area) / cell volume, per direction
-  real(dp), intent(in)     :: dAdV(1:ndim)
-  real(dp), intent(inout)  :: wnew(nw_phys)
-  ! .. local ..
-  real(dp)                 :: v1, v2, v3, b1, b2, b3, inv_lfac2, v_dot_b
-  real(dp)                 :: w_tot, ptot, inv_r, cot_r, source
-  real(dp)                 :: t22, t33, t12, t13, t23
-
-  inv_lfac2 = 1.0_dp / wprim(lfac_)**2
-  v1 = wprim(iw_mom(1)) / wprim(lfac_)
-  v2 = wprim(iw_mom(2)) / wprim(lfac_)
-  v3 = wprim(iw_mom(3)) / wprim(lfac_)
-  b1 = wprim(iw_mag(1))
-  b2 = wprim(iw_mag(2))
-  b3 = wprim(iw_mag(3))
-  v_dot_b = v1 * b1 + v2 * b2 + v3 * b3
-
-  w_tot = wprim(iw_rho) * wprim(lfac_) / wprim(mu_) + b1**2 + b2**2 + b3**2
-  ptot  = wprim(iw_e) + 0.5_dp * ((b1**2 + b2**2 + b3**2) * inv_lfac2 + &
-     v_dot_b**2)
-  inv_r = 0.5_dp * dAdV(1)   ! <1/r>
-  cot_r = dAdV(2)            ! <cot(theta)/r>
-
-  t22 = w_tot * v2 * v2 - 2.0_dp * v_dot_b * b2 * v2 - b2 * b2 * inv_lfac2
-  t33 = w_tot * v3 * v3 - 2.0_dp * v_dot_b * b3 * v3 - b3 * b3 * inv_lfac2
-  t12 = w_tot * v1 * v2 - v_dot_b * (b1 * v2 + v1 * b2) - b1 * b2 * inv_lfac2
-  t13 = w_tot * v1 * v3 - v_dot_b * (b1 * v3 + v1 * b3) - b1 * b3 * inv_lfac2
-  t23 = w_tot * v2 * v3 - v_dot_b * (b2 * v3 + v2 * b3) - b2 * b3 * inv_lfac2
-
-  ! s[m_r] = (2 ptot + T_theta,theta + T_phi,phi) / r
-  source = (2.0_dp * ptot + t22 + t33) * inv_r
-  wnew(iw_mom(1)) = wnew(iw_mom(1)) + qdt * source
-
-  ! s[m_theta] = ((ptot + T_phi,phi) cot(theta) - T_r,theta) / r
-  source = (ptot + t33) * cot_r - t12 * inv_r
-  wnew(iw_mom(2)) = wnew(iw_mom(2)) + qdt * source
-
-  ! s[m_phi] = -(T_r,phi + T_theta,phi cot(theta)) / r
-  source = -t13 * inv_r - t23 * cot_r
-  wnew(iw_mom(3)) = wnew(iw_mom(3)) + qdt * source
-
-  ! s[B_r] = psi * 2/r (GLM divergence-cleaning coupling only)
-  source = 2.0_dp * wprim(psi_) * inv_r
-  wnew(iw_mag(1)) = wnew(iw_mag(1)) + qdt * source
-
-  ! s[B_theta] = (v_r B_theta - v_theta B_r + psi cot(theta)) / r
-  source = (v1 * b2 - v2 * b1) * inv_r + wprim(psi_) * cot_r
-  wnew(iw_mag(2)) = wnew(iw_mag(2)) + qdt * source
-
-  ! s[B_phi] = (v_r B_phi - v_phi B_r
-  !             + (v_theta B_phi - v_phi B_theta) cot(theta)) / r
-  source = (v1 * b3 - v3 * b1) * inv_r + (v2 * b3 - v3 * b2) * cot_r
-  wnew(iw_mag(3)) = wnew(iw_mag(3)) + qdt * source
-
-  ! No geometric source term for D, tau or psi: they are scalars.
-
-end subroutine addsource_geometry
-#:enddef
-#:elif GEOM == 'cylindrical'
-!> Curvature source terms for cylindrical (r, z, phi) coordinates, with
-!> the same stress T^ij, total pressure and conventions as the spherical
-!> branch above. Only m_r, m_phi, B_phi and B_r (via the GLM psi coupling)
-!> pick up curvature terms; m_z and B_z do not. dAdV(1) is exactly <1/r> -
-!> and, since a cylindrical radial face area is linear in r, exactly
-!> 1/r_midpoint as well. It is *not* 1/x(1): bgeo%x holds the volume
-!> barycentre.
-#:def addsource_geometry()
-subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
-  ${GPU_ROUTINE_SEQ()}$
-
-  real(dp), intent(in)     :: qdt
-  !> primitive variables (rho, spatial four-velocity, pressure, B, psi, mu,
-  !> lfac) at the current stage
-  real(dp), intent(in)     :: wprim(nw_phys)
-  !> cell-centre coordinates (r, z, phi); unused - every geometric factor
-  !> comes from dAdV, see the note above
-  real(dp), intent(in)     :: x(1:ndim)
-  !> (upper minus lower face area) / cell volume, per direction
-  real(dp), intent(in)     :: dAdV(1:ndim)
-  real(dp), intent(inout)  :: wnew(nw_phys)
-  ! .. local ..
-  real(dp)                 :: v1, v2, v3, b1, b2, b3, inv_lfac2, v_dot_b
-  real(dp)                 :: w_tot, ptot, inv_r, source
-  real(dp)                 :: t33, t13
-
-  inv_lfac2 = 1.0_dp / wprim(lfac_)**2
-  v1 = wprim(iw_mom(1)) / wprim(lfac_)
-  v2 = wprim(iw_mom(2)) / wprim(lfac_)
-  v3 = wprim(iw_mom(3)) / wprim(lfac_)
-  b1 = wprim(iw_mag(1))
-  b2 = wprim(iw_mag(2))
-  b3 = wprim(iw_mag(3))
-  v_dot_b = v1 * b1 + v2 * b2 + v3 * b3
-
-  w_tot = wprim(iw_rho) * wprim(lfac_) / wprim(mu_) + b1**2 + b2**2 + b3**2
-  ptot  = wprim(iw_e) + 0.5_dp * ((b1**2 + b2**2 + b3**2) * inv_lfac2 + &
-     v_dot_b**2)
-  inv_r = dAdV(1)   ! <1/r>
-
-  t33 = w_tot * v3 * v3 - 2.0_dp * v_dot_b * b3 * v3 - b3 * b3 * inv_lfac2
-  t13 = w_tot * v1 * v3 - v_dot_b * (b1 * v3 + v1 * b3) - b1 * b3 * inv_lfac2
-
-  ! s[m_r] = (ptot + T_phi,phi) / r
-  source = (ptot + t33) * inv_r
-  wnew(iw_mom(1)) = wnew(iw_mom(1)) + qdt * source
-
-  ! s[m_phi] = -T_r,phi / r
-  source = -t13 * inv_r
-  wnew(iw_mom(3)) = wnew(iw_mom(3)) + qdt * source
-
-  ! s[B_r] = psi / r (GLM divergence-cleaning coupling only)
-  source = wprim(psi_) * inv_r
-  wnew(iw_mag(1)) = wnew(iw_mag(1)) + qdt * source
-
-  ! s[B_phi] = (B_phi v_r - B_r v_phi) / r
-  source = (b3 * v1 - b1 * v3) * inv_r
-  wnew(iw_mag(3)) = wnew(iw_mag(3)) + qdt * source
-
-end subroutine addsource_geometry
-#:enddef
-#:elif GEOM=='custom'
 #:def addsource_geometry()
 subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
   use mod_metric
@@ -1102,8 +947,8 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
   real(dp)                 :: dalpha, dbeta 
   real(dp)                 :: w_uu, w_ud, dgdk, g, dummy
   integer                  :: i, j, k
-  real(dp)                 :: source_mom(3),  source_b(3), 
-  real(dp)                 :: source_e, source_phi
+  real(dp), dimension(3)   :: source_mom,  source_b
+  real(dp)                 :: source_e, source_psi
   real(dp), dimension(3)   :: v_u, v_d, b_u, b_d
   real(dp)                 :: s_d, s_u
   real(dp)                 :: v_sqr, b_sqr, v_dot_b
@@ -1111,7 +956,6 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
   real(dp)                 :: rho, mu, lfac, tau, p, small_b_sqr, p_tot, big_u
   real(dp), dimension(3,3) :: gamma_inv
   real(dp)                 :: tmp, stmp
-  real(dp)                 :: sqrtgamma
 
 
   rho = wprim(iw_rho)
@@ -1122,7 +966,7 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
 
   p = wprim(iw_e)
 
-  phi = wprim(phi_)
+  psi = wprim(psi_)
 
   call get_gammainv_matrix(x, gamma_inv)
 
@@ -1132,7 +976,7 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
 
   do i=1, 3
 
-    v_u(i) = w_prim(iw_mom(i)) / lfac
+    v_u(i) = wprim(iw_mom(i)) / lfac
 
     b_u(i) = wprim(iw_mag(i))
 
@@ -1169,7 +1013,7 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
   source_mom = 0.0d0
   source_e   = 0.0d0
   source_b   = 0.0d0
-  source_phi = 0.0d0
+  source_psi = 0.0d0
 
   ! precompute terms for momenta
   stmp = rho / mu * lfac + b_sqr
@@ -1177,11 +1021,11 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
   call get_alpha(x, alpha)
   
   do j=1,3
-    call get_beta(j,beta)
+    call get_beta(j,x,beta)
 
     if (.not. dalphadj_is_zero(j)) then
 
-      call get_alpha(dummy, dalphadj=dalpha, jdir=j)
+      call get_alpha(x, dummy, dalphadj=dalpha, jdir=j)
 
       s_u = stmp * v_u(j) - v_dot_b * b_u(j)
 
@@ -1189,7 +1033,7 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
 
       source_e = source_e  - s_u*dalpha
 
-      source_phi = source_phi - b_u(j)*dalpha
+      source_psi = source_psi + b_u(j)*dalpha
     end if
 
 
@@ -1201,12 +1045,12 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
 
         s_d = stmp * v_d(i) - v_dot_b * b_d(i)
 
-        w_ud = s_d*v_u(j) - b_u(j)*b_d(i)/lfac**2 - v_dot_b*v_d(i)
+        w_ud = s_d*v_u(j) - b_u(j)*b_d(i)/lfac**2 - v_dot_b*v_d(i)*b_u(j)
 
         if (i==j) then
           w_ud = w_ud + p_tot
 
-          source_phi = source_phi - phi*dbeta
+          source_psi = source_psi - psi*dbeta
         end if 
 
         source_e = source_e + w_ud*dbeta
@@ -1224,7 +1068,7 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
         call get_g_component(i, k, x, g, dgdk=dgdk, kdir=j)
 
         w_uu = s_u*v_u(k) - b_u(i)*b_u(k)/lfac**2 &
-              - v_dot_b*v_u(i) + p_tot*gamma_inv(k,i)
+              - v_dot_b*v_u(i)*b_u(k) + p_tot*gamma_inv(k,i)
         
         tmp =  0.5d0* w_uu*dgdk
 
@@ -1232,29 +1076,27 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
 
         source_mom(j) = source_mom(j) + tmp*alpha
 
-        source_phi = source_phi - 0.5d0*phi*gamma_inv(k,i)*beta*dgdk
+        source_psi = source_psi - 0.5d0*psi*gamma_inv(k,i)*beta*dgdk
 
       end do
     end do
   end do  
 
-  call get_sqrtgamma(x,sqrtgamma)
 
-  wnew(iw_e) =  wnew(iw_e) + qdt*source_e*sqrtgamma
 
-  wnew(phi_) = wnew(phi_) + qdt*source_phi*sqrtgamma
+  wnew(iw_e) =  wnew(iw_e) + qdt*source_e
+
+  wnew(psi_) = wnew(psi_) + qdt*source_psi
 
   do i=1,3
-    wnew(iw_mom(i)) =  wnew(iw_mom(i)) + qdt*source_mom(i)*sqrtgamma
+    wnew(iw_mom(i)) =  wnew(iw_mom(i)) + qdt*source_mom(i)
 
-    wnew(iw_mag(i)) =  wnew(iw_mag(i)) + qdt*source_b(i)*sqrtgamma
+    wnew(iw_mag(i)) =  wnew(iw_mag(i)) + qdt*source_b(i)
   end do
   
 end subroutine addsource_geometry
 #:enddef
 
-
-#:endif
 
 #:def write_info()
   !> Write this module's parameters to a .dat file header

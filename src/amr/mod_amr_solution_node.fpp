@@ -570,19 +570,19 @@ contains
             if (ix1==ixGlo1) then
                p(1) = p(1) - bgeo%dx(ix1,ix2,ix3,1,igrid)*0.5d0
                call int_surface(1,  p ,bgeo%dx(ix1,ix2,ix3,:,igrid),  &
-                              bgeo%surfaceC(ix1-1,ix2,ix3,j,igrid))
+                              bgeo%surfaceC(ix1-1,ix2,ix3,1,igrid))
                p=[p1,p2,p3]
             end if
             if (ix2==ixGlo2) then
                p(2) = p(2) - bgeo%dx(ix1,ix2,ix3,2,igrid)*0.5d0
                call int_surface(2,  p ,bgeo%dx(ix1,ix2,ix3,:,igrid),  &
-                              bgeo%surfaceC(ix1,ix2-1,ix3,j,igrid))
+                              bgeo%surfaceC(ix1,ix2-1,ix3,2,igrid))
                p=[p1,p2,p3]
             end if
             if (ix3==ixGlo3) then
                p(3) = p(3) - bgeo%dx(ix1,ix2,ix3,3,igrid)*0.5d0
                call int_surface(3,  p ,bgeo%dx(ix1,ix2,ix3,:,igrid),  &
-                              bgeo%surfaceC(ix1,ix2,ix3-1,j,igrid))
+                              bgeo%surfaceC(ix1,ix2,ix3-1,3,igrid))
             end if
          
   #:endif
@@ -702,25 +702,52 @@ contains
 #:else
             p=[p1,p2,p3]
 
-            bgeoc%dx(ix1,ix2,ix3,1,igrid) = d1
-            bgeoc%dx(ix1,ix2,ix3,2,igrid) = d2
-            bgeoc%dx(ix1,ix2,ix3,3,igrid) = d3
+            bgeoc%dx(ix1,ix2,ix3,1,igrid) = c1
+            bgeoc%dx(ix1,ix2,ix3,2,igrid) = c2
+            bgeoc%dx(ix1,ix2,ix3,3,igrid) = c3
 
             call int_volume(p, bgeoc%dx(ix1,ix2,ix3,:,igrid), &
                         bgeoc%dvolume(ix1,ix2,ix3,igrid))
 
+   
+
             do j=1,3
+               
+
                call int_line(j, p, bgeoc%dx(ix1,ix2,ix3,:,igrid), &
                                     bgeoc%ds(ix1,ix2,ix3,j,igrid))
 
-               call int_surface(j,  p,bgeoc%dx(ix1,ix2,ix3,:,igrid),  &
-                              bgeoc%surfaceC(ix1,ix2,ix3,j,igrid))
-
-               call int_barycentre(j,  p,bgeoc%dx(ix1,ix2,ix3,:,igrid),  &
+               call int_barycentre(j,  p, bgeoc%dx(ix1,ix2,ix3,:,igrid),  &
                                    bgeoc%x(ix1,ix2,ix3,j,igrid))
                
                bgeoc%x(ix1,ix2,ix3,j,igrid) = bgeoc%x(ix1,ix2,ix3,j,igrid)/bgeoc%dvolume(ix1,ix2,ix3,igrid)
+
+               p(j) = p(j) + bgeoc%dx(ix1,ix2,ix3,j,igrid)*0.5d0
+
+               call int_surface(j, p, bgeoc%dx(ix1,ix2,ix3,:,igrid),  &
+                              bgeoc%surfaceC(ix1,ix2,ix3,j,igrid))
+
+               p=[p1,p2,p3]
             end do
+
+
+            if (ix1==ixGlo1) then
+               p(1) = p(1) - bgeoc%dx(ix1,ix2,ix3,1,igrid)*0.5d0
+               call int_surface(1,  p ,bgeoc%dx(ix1,ix2,ix3,:,igrid),  &
+                              bgeoc%surfaceC(ix1-1,ix2,ix3,1,igrid))
+               p=[p1,p2,p3]
+            end if
+            if (ix2==ixGlo2) then
+               p(2) = p(2) - bgeoc%dx(ix1,ix2,ix3,2,igrid)*0.5d0
+               call int_surface(2,  p ,bgeoc%dx(ix1,ix2,ix3,:,igrid),  &
+                              bgeoc%surfaceC(ix1,ix2-1,ix3,2,igrid))
+               p=[p1,p2,p3]
+            end if
+            if (ix3==ixGlo3) then
+               p(3) = p(3) - bgeoc%dx(ix1,ix2,ix3,3,igrid)*0.5d0
+               call int_surface(3,  p ,bgeoc%dx(ix1,ix2,ix3,:,igrid),  &
+                              bgeoc%surfaceC(ix1,ix2,ix3-1,3,igrid))
+            end if
 
   #:endif
 #:endif

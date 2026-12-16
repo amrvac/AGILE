@@ -361,7 +361,7 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
                    inv_dvol = 1.0_dp / bgeo%dvolume(ix1, ix2, ix3, n)
 #:endif
 
-#:if GEOM != 'Cartesian' and GEOM != 'custom'
+#:if GEOM != 'Cartesian' 
                    ! Add the geometric (curvature) source terms that the
                    ! flux-divergence form of the momentum equations leaves over
                    ! in a curvilinear coordinate system.
