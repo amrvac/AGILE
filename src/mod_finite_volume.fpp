@@ -297,13 +297,14 @@ end subroutine finite_volume_local
           neighbor_type_3m = neighbor_type(0,0,-1,n)
           neighbor_type_3p = neighbor_type(0,0, 1,n)
 
-          ${GPU_LOOP_VECTOR("collapse(ndim)")}$
+          ${GPU_LOOP_VECTOR("collapse(ndim) private(xloc)")}$
           do ix3=ixImin3,ixImax3 
              do ix2=ixImin2,ixImax2 
                 do ix1=ixImin1,ixImax1 
                    ! Convert to primitive
                    uprim(1:nw_phys, ix1,ix2,ix3) = bga%w(ix1,ix2,ix3, 1:nw_phys, n)
-                   call to_primitive(uprim(1:nw_phys, ix1,ix2,ix3))
+                   xloc(1:ndim) = bgeo%x(ix1, ix2, ix3, 1:ndim, n)
+                   call to_primitive(uprim(1:nw_phys, ix1,ix2,ix3), xloc)
                 end do
              end do
           end do
@@ -548,12 +549,14 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
   !> MUSCL reconstruction in primitive variables at one face from a 4-point
   !> stencil: the face lies between cells 2 and 3, uL is cell 2 plus half its
   !> limited slope towards it, uR cell 3 minus half its own. flux_dim is the
-  !> face normal, for the physics' modify_face_states.
-  pure subroutine muscl_reconstruct_prim(u, flux_dim, typelim, cada3_dx, uL, uR)
+  !> face normal, for the physics' modify_face_states. xC is the face
+  !> position, for fix_prim_state.
+  pure subroutine muscl_reconstruct_prim(u, xC, flux_dim, typelim, cada3_dx, uL, uR)
     use mod_limiter, only: limiter_minmod, limiter_vanleer, limiter_mcbeta, limiter_koren, &
          limiter_cada3
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(in)  :: u(nw_phys,4)
+    real(dp), intent(in)  :: xC(ndim)
     integer,  intent(in)  :: flux_dim
     integer,  intent(in)  :: typelim
     !> cada3_radius times the logical cell size along the face normal
@@ -606,8 +609,8 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
     ! inadmissible or -- where the physics carries auxiliary variables --
     ! internally inconsistent. Repair it here, once, rather than in each of the
     ! three Riemann solvers: this is the single producer of face states.
-    call fix_prim_state(uL)
-    call fix_prim_state(uR)
+    call fix_prim_state(uL, xC)
+    call fix_prim_state(uR, xC)
     ! Anything that couples the two states (in MHD the GLM face values of B_n
     ! and psi) comes last, on admissible states.
     call modify_face_states(uL, uR, flux_dim)
@@ -636,8 +639,8 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
     wR   = get_cmax(uR, xC, flux_dim)
     wmax = max(abs(wL), abs(wR))
 
-    call to_conservative(uL)
-    call to_conservative(uR)
+    call to_conservative(uL, xC)
+    call to_conservative(uR, xC)
 
     F = 0.5_dp * ((flux_l + flux_r) - wmax * (uR(1:nw_flux) - uL(1:nw_flux))#{if defined('FLUX_AD')}# * phi#{endif}#)
   end subroutine riemann_llf_prim
@@ -662,8 +665,8 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
     call estimate_speeds_minmax(uL, uR, xC, flux_dim, sL, sR)
     wmax = max(abs(sL), abs(sR))  ! for fallback
 
-    call to_conservative(uL)
-    call to_conservative(uR)
+    call to_conservative(uL, xC)
+    call to_conservative(uR, xC)
 
     if (sL .ge. 0._dp) then
        F = flux_l
@@ -737,7 +740,7 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
     wmax = max(abs(sL), abs(sR))
 
     ! converts uL/uR to conservative
-    call ${solver}$_flux(uL, uR, flux_l, flux_r, sL, sR, flux_dim, F, degenerate)
+    call ${solver}$_flux(uL, uR, xC, flux_l, flux_r, sL, sR, flux_dim, F, degenerate)
 
     if (degenerate) then
       F = 0.5_dp * ((flux_l + flux_r) - wmax * (uR(1:nw_flux) - uL(1:nw_flux)))
@@ -760,7 +763,7 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
 
     real(dp) :: uL(nw_phys), uR(nw_phys)
 
-    call muscl_reconstruct_prim(u, flux_dim, typelim, cada3_dx, uL, uR)
+    call muscl_reconstruct_prim(u, xC, flux_dim, typelim, cada3_dx, uL, uR)
     call riemann_${solver}$_prim(uL, uR, xC, flux_dim, flux)
   end subroutine reconflux_muscl_${solver}$_prim
 #:enddef
@@ -783,7 +786,7 @@ $:STAR_SOLVER(solver)
 
     real(dp) :: uL(nw_phys), uR(nw_phys)
 
-    call muscl_reconstruct_prim(u, flux_dim, typelim, cada3_dx, uL, uR)
+    call muscl_reconstruct_prim(u, xC, flux_dim, typelim, cada3_dx, uL, uR)
     call riemann_hll_prim(uL, uR, xC, flux_dim, flux)
   end subroutine reconflux_muscl_hll_prim
 
@@ -809,7 +812,7 @@ $:STAR_SOLVER(solver)
     real(dp) :: Fe
 #:endif
 
-    call muscl_reconstruct_prim(u, flux_dim, typelim, cada3_dx, uL, uR)
+    call muscl_reconstruct_prim(u, xC, flux_dim, typelim, cada3_dx, uL, uR)
 
 #:if defined('FLUX_AD')
     ! Rempel et al. (2009): reduce dissipation where reconstruction and cell-centre agree in sign

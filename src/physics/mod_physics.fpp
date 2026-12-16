@@ -162,7 +162,7 @@ contains
        do ix2=ixOmin2,ixOmax2
           do ix1=ixOmin1,ixOmax1
 
-             call to_conservative(w(ix1,ix2,ix3,:))
+             call to_conservative(w(ix1,ix2,ix3,:), x(ix1,ix2,ix3,1:ndim))
 
           end do
        end do
@@ -186,7 +186,7 @@ contains
        do ix2=ixOmin2,ixOmax2
           do ix1=ixOmin1,ixOmax1
 
-             call to_primitive(w(ix1,ix2,ix3,:))
+             call to_primitive(w(ix1,ix2,ix3,:), x(ix1,ix2,ix3,1:ndim))
 
           end do
        end do

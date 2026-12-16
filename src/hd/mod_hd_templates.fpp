@@ -496,9 +496,10 @@ end subroutine addsource_geometry
 #:endif
 
 #:def to_primitive()
-pure subroutine to_primitive(u)
+pure subroutine to_primitive(u, xC)
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(inout) :: u(nw_phys)
+  real(dp), intent(in)    :: xC(ndim)
 
   ! Compute velocity from momentum
       u(iw_mom(1)) = u(iw_mom(1))/u(iw_rho)
@@ -513,9 +514,10 @@ end subroutine to_primitive
 #:enddef
 
 #:def to_conservative()  
-pure subroutine to_conservative(u)
+pure subroutine to_conservative(u, xC)
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(inout) :: u(nw_phys)
+  real(dp), intent(in)    :: xC(ndim)
 
   ! Compute energy from pressure and kinetic energy
   u(iw_e) = u(iw_e) * inv_gamma_1 + 0.5_dp * u(iw_rho) * &
@@ -538,9 +540,10 @@ end subroutine to_conservative
   !> Both default to zero, in which case the max() calls only clip values
   !> that were already negative and leave every admissible state bit-for-bit
   !> unchanged. Only the face states are floored, not the cell averages.
-  pure subroutine fix_prim_state(u)
+  pure subroutine fix_prim_state(u, xC)
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp), intent(in)    :: xC(ndim)
 
     u(iw_rho) = max(u(iw_rho), hd_small_density)
     u(iw_e)   = max(u(iw_e),   hd_small_pressure)
@@ -674,9 +677,10 @@ end subroutine estimate_speeds_hllc
 !> uL/uR are primitive on entry and conservative on exit. degenerate is set
 !> when the contact speed cannot be formed, and F is then left for the caller
 !> to replace with its LLF fallback.
-subroutine hllc_flux(uL, uR, flux_l, flux_r, sL, sR, flux_dim, F, degenerate)
+subroutine hllc_flux(uL, uR, xC, flux_l, flux_r, sL, sR, flux_dim, F, degenerate)
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(inout) :: uL(nw_phys), uR(nw_phys)
+  real(dp), intent(in)    :: xC(ndim)
   real(dp), intent(in)    :: flux_l(nw_flux), flux_r(nw_flux)
   real(dp), intent(in)    :: sL, sR
   integer,  intent(in)    :: flux_dim
@@ -707,8 +711,8 @@ subroutine hllc_flux(uL, uR, flux_l, flux_r, sL, sR, flux_dim, F, degenerate)
   denom = dL - dR
 
   ! needed because (Eq. 10.75) uses U_K
-  call to_conservative(uL)
-  call to_conservative(uR)
+  call to_conservative(uL, xC)
+  call to_conservative(uR, xC)
 
   ! the caller falls back to LLF/Rusanov if denom is ~0
   if (abs(denom) <= eps*(abs(dL) + abs(dR) + 1._dp)) then

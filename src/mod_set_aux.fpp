@@ -54,19 +54,20 @@ contains
     use mod_global_parameters
 
     integer          :: iigrid, igrid, ix1, ix2, ix3, iw
-    double precision :: u(1:nw_phys)
+    double precision :: u(1:nw_phys), xloc(1:ndim)
 
     if (nwaux == 0) return
 
     ${GPU_PARALLEL_LOOP_GANG("private(igrid)")}$
     do iigrid=1,igridstail_active; igrid=igrids_active(iigrid)
 
-       ${GPU_LOOP_VECTOR("collapse(ndim) private(u, iw)")}$
+       ${GPU_LOOP_VECTOR("collapse(ndim) private(u, xloc, iw)")}$
        do ix3=ixGlo3,ixGhi3
           do ix2=ixGlo2,ixGhi2
              do ix1=ixGlo1,ixGhi1
                 u = bg(1)%w(ix1, ix2, ix3, 1:nw_phys, igrid)
-                call set_aux(u)
+                xloc(1:ndim) = bgeo%x(ix1, ix2, ix3, 1:ndim, igrid)
+                call set_aux(u, xloc)
                 ${GPU_LOOP_SEQ()}$
                 do iw = nwflux+1, nwflux+nwaux
                    bg(1)%w(ix1, ix2, ix3, iw, igrid) = u(iw)

@@ -141,7 +141,7 @@ contains
     double precision :: slopeL, slopeR, slopeC, signC, signR
     double precision :: slope(nw,ndim)
     double precision :: eta1,eta2,eta3
-    double precision :: u(nw_phys)
+    double precision :: u(nw_phys), xloc(ndim)
     logical :: fine_min1,fine_min2,fine_min3,fine_max1,fine_max2,fine_max3
     logical :: refresh_aux
 
@@ -153,7 +153,7 @@ contains
     ! Not under prolongprimitive, where w holds primitive variables here.
     refresh_aux = nwaux > 0 .and. .not. prolongprimitive
 
-    ${GPU_PARALLEL_LOOP("collapse(3) private(slope, ixFi1,ixFi2,ixFi3, idim, hxCo1,hxCo2,hxCo3, jxCo1,jxCo2,jxCo3, iw, slopeL,slopeR,slopeC,signC,signR, ix1,ix2,ix3, eta1,eta2,eta3, u)")}$
+    ${GPU_PARALLEL_LOOP("collapse(3) private(slope, ixFi1,ixFi2,ixFi3, idim, hxCo1,hxCo2,hxCo3, jxCo1,jxCo2,jxCo3, iw, slopeL,slopeR,slopeC,signC,signR, ix1,ix2,ix3, eta1,eta2,eta3, u, xloc)")}$
     do ixCo3 = ixCgmin3,ixCgmax3
        do ixCo2 = ixCgmin2,ixCgmax2
           do ixCo1 = ixCgmin1,ixCgmax1
@@ -230,7 +230,8 @@ contains
                            1)*eta1)+(slope(1:nwgc,2)*eta2)+(slope(1:nwgc,3)*eta3)
                       if (refresh_aux) then
                          u = bg(1)%w(ix1,ix2,ix3,1:nw_phys, igridFi)
-                         call set_aux(u)
+                         xloc(1:ndim) = bgeo%x(ix1,ix2,ix3,1:ndim, igridFi)
+                         call set_aux(u, xloc)
                          bg(1)%w(ix1,ix2,ix3,nwflux+1:nwflux+nwaux, igridFi) = &
                               u(nwflux+1:nwflux+nwaux)
                       end if

@@ -390,10 +390,11 @@ end subroutine addsource_geometry
   !> This is the single definition of lfac and xi: to_primitive and set_aux
   !> both call it, so the two cannot drift apart. The stored values in u are
   !> the initial guess of the root solve.
-  pure subroutine get_aux(u, lfac, xi)
+  pure subroutine get_aux(u, xC, lfac, xi)
     use mod_con2prim
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(in)  :: u(nw_phys)
+    real(dp), intent(in)  :: xC(ndim)
     real(dp), intent(out) :: lfac, xi
 
     real(dp) :: rho, tau, ssqr
@@ -415,12 +416,13 @@ end subroutine addsource_geometry
 #:def set_aux()
   !> Overwrite the auxiliary slots (lfac, xi) of a conserved state with the
   !> values consistent with its other components. Nothing else in u changes.
-  pure subroutine set_aux(u)
+  pure subroutine set_aux(u, xC)
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp), intent(in)    :: xC(ndim)
     real(dp) :: lfac, xi
 
-    call get_aux(u, lfac, xi)
+    call get_aux(u, xC, lfac, xi)
 
     u(lfac_) = lfac
     u(xi_)   = xi
@@ -429,14 +431,15 @@ end subroutine addsource_geometry
 #:enddef
 
 #:def to_primitive()
-  pure subroutine to_primitive(u)
+  pure subroutine to_primitive(u, xC)
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp), intent(in)    :: xC(ndim)
 
     real(dp) :: rho,rhoh,pth,E
     real(dp) :: lfac, xi
 
-    call get_aux(u, lfac, xi)
+    call get_aux(u, xC, lfac, xi)
     u(lfac_) = lfac
     u(xi_)   = xi
 
@@ -462,9 +465,10 @@ end subroutine addsource_geometry
 #:enddef
 
 #:def to_conservative()  
-  pure subroutine to_conservative(u)
+  pure subroutine to_conservative(u, xC)
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp), intent(in)    :: xC(ndim)
 
     real(dp) :: rho,rhoh,pth
     real(dp) :: E,E_th
@@ -520,9 +524,10 @@ end subroutine addsource_geometry
   !> srhd_small_pressure (and srhd_small_density) positive in &srhd_list to get
   !> an actual floor, which is the useful configuration -- a state floored to
   !> exactly zero still gives csound2 = gamma*p/(rho*h) a zero denominator.
-  pure subroutine fix_prim_state(u)
+  pure subroutine fix_prim_state(u, xC)
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp), intent(in)    :: xC(ndim)
 
     real(dp) :: rho, pth, rhoh, E, E_th
 

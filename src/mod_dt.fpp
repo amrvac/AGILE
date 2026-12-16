@@ -48,8 +48,8 @@ contains
              do ix2=ixMlo2,ixMhi2 
                 do ix1=ixMlo1,ixMhi1 
                    u = bg(1)%w(ix1, ix2, ix3, 1:nw_phys, igrid)
-                   call to_primitive(u)
                    xloc(1:ndim) = bgeo%x(ix1, ix2, ix3, 1:ndim, igrid)
+                   call to_primitive(u, xloc)
 
 #:if GEOM != 'Cartesian'
                    ! In a curvilinear system the coordinate spacing is not a
@@ -112,8 +112,8 @@ contains
                 do ix1=ixMlo1,ixMhi1
 
                    u(1:nw_phys) = bg(1)%w(ix1, ix2, ix3, 1:nw_phys, igrid)
-                   call to_primitive(u)
                    xloc(1:ndim) = bgeo%x(ix1, ix2, ix3, 1:ndim, igrid)
+                   call to_primitive(u, xloc)
                    ${GPU_LOOP_SEQ()}$
                    do idims = 1, ndim
                       cmax = get_cmax(u, xloc, idims)

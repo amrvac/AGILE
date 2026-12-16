@@ -304,11 +304,12 @@
   !> both call it, so the two cannot drift apart. mu comes out of the root
   !> solve; lfac out of the velocity it implies, after that velocity has been
   !> limited to the bound v0 set by the conserved state.
-  subroutine get_aux(u, mu, lfac, x, v_sqr, vel)
+  subroutine get_aux(u, xC, mu, lfac, x, v_sqr, vel)
     use srmhd_con2prim
 
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(in)  :: u(nw_phys)
+    real(dp), intent(in)  :: xC(ndim)
     real(dp), intent(out) :: mu, lfac, x, v_sqr
     real(dp), intent(out) :: vel(3)
     real(dp) :: d, tau
@@ -361,12 +362,13 @@
 #:def set_aux()
   !> Overwrite the auxiliary slots (mu, lfac) of a conserved state with the
   !> values consistent with its other components. Nothing else in u changes.
-  subroutine set_aux(u)
+  subroutine set_aux(u, xC)
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp), intent(in)    :: xC(ndim)
     real(dp) :: mu, lfac, x, v_sqr, vel(3)
 
-    call get_aux(u, mu, lfac, x, v_sqr, vel)
+    call get_aux(u, xC, mu, lfac, x, v_sqr, vel)
 
     u(lfac_) = lfac
 
@@ -376,17 +378,18 @@
 #:enddef
 
 #:def to_primitive()
-  subroutine to_primitive(u)
+  subroutine to_primitive(u, xC)
     use srmhd_con2prim, only: ideal_eos, synge_eos
 
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp), intent(in)    :: xC(ndim)
     real(dp) :: d, x, tau, lfac
     real(dp) :: mu
     real(dp) :: vel(3)
     real(dp) :: s_sqr, r_bar_sqr, q_bar, b_sqr, s_dot_b, eps, v_sqr
 
-    call get_aux(u, mu, lfac, x, v_sqr, vel)
+    call get_aux(u, xC, mu, lfac, x, v_sqr, vel)
 
     s_sqr = u(iw_mom(1))**2 + u(iw_mom(2))**2 + u(iw_mom(3))**2
 
@@ -435,9 +438,10 @@
 
 
 #:def to_conservative()
-  subroutine to_conservative(u)
+  subroutine to_conservative(u, xC)
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp), intent(in)    :: xC(ndim)
 
     real(dp)    ::  v_sqr, b_sqr, v_dot_b
 
@@ -669,9 +673,10 @@ end subroutine addsource_local
   !> floored to exactly zero still gives the sound speed in get_cmax a zero
   !> numerator, so a positive srmhd_small_pressure is the useful
   !> configuration. Unlike srhd's, these floors are not read by con2prim.
-  pure subroutine fix_prim_state(u)
+  pure subroutine fix_prim_state(u, xC)
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp), intent(in)    :: xC(ndim)
     real(dp) :: p, rho, E, h
 
     u(iw_rho) = max(u(iw_rho), srmhd_small_density)

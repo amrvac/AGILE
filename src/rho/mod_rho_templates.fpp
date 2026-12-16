@@ -190,18 +190,20 @@ end subroutine addsource_geometry
 
 #:def to_primitive()
 !> Primitive and conservative variables are identical
-pure subroutine to_primitive(u)
+pure subroutine to_primitive(u, xC)
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(inout) :: u(nw_phys)
+  real(dp), intent(in)    :: xC(ndim)
 
 end subroutine to_primitive
 #:enddef
 
 #:def to_conservative()
 !> Primitive and conservative variables are identical
-pure subroutine to_conservative(u)
+pure subroutine to_conservative(u, xC)
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(inout) :: u(nw_phys)
+  real(dp), intent(in)    :: xC(ndim)
 
 end subroutine to_conservative
 #:enddef

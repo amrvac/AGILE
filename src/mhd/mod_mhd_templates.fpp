@@ -1102,9 +1102,10 @@ end subroutine addsource_geometry
 #:endif
 
 #:def to_primitive()
-  pure subroutine to_primitive(u)
+  pure subroutine to_primitive(u, xC)
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp), intent(in)    :: xC(ndim)
 
     u(iw_mom(1))=u(iw_mom(1))/u(iw_rho)
     u(iw_mom(2))=u(iw_mom(2))/u(iw_rho)
@@ -1117,9 +1118,10 @@ end subroutine addsource_geometry
 #:enddef
 
 #:def to_conservative()  
-  pure subroutine to_conservative(u)
+  pure subroutine to_conservative(u, xC)
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp), intent(in)    :: xC(ndim)
 
     ! Compute energy from pressure and kinetic energy
     u(iw_e)=u(iw_e)*inv_gamma_1+0.5_dp*&
@@ -1142,9 +1144,10 @@ end subroutine addsource_geometry
   !> Both default to zero, in which case the max() calls only clip values
   !> that were already negative and leave every admissible state bit-for-bit
   !> unchanged. Only the face states are floored, not the cell averages.
-  pure subroutine fix_prim_state(u)
+  pure subroutine fix_prim_state(u, xC)
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp), intent(in)    :: xC(ndim)
 
     u(iw_rho) = max(u(iw_rho), mhd_small_density)
     u(iw_e)   = max(u(iw_e),   mhd_small_pressure)
@@ -1396,9 +1399,10 @@ end subroutine estimate_speeds_hllc
 !> uL/uR are primitive on entry and conservative on exit. degenerate is set
 !> when sR - sL vanishes, and F is then left for the caller to replace with
 !> its LLF fallback.
-subroutine hllc_flux(uL, uR, flux_l, flux_r, sL, sR, flux_dim, F, degenerate)
+subroutine hllc_flux(uL, uR, xC, flux_l, flux_r, sL, sR, flux_dim, F, degenerate)
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(inout) :: uL(nw_phys), uR(nw_phys)
+  real(dp), intent(in)    :: xC(ndim)
   real(dp), intent(in)    :: flux_l(nw_flux), flux_r(nw_flux)
   real(dp), intent(in)    :: sL, sR
   integer,  intent(in)    :: flux_dim
@@ -1415,8 +1419,8 @@ subroutine hllc_flux(uL, uR, flux_l, flux_r, sL, sR, flux_dim, F, degenerate)
   unL = uL(iw_mom(flux_dim))
   unR = uR(iw_mom(flux_dim))
 
-  call to_conservative(uL)
-  call to_conservative(uR)
+  call to_conservative(uL, xC)
+  call to_conservative(uR, xC)
 
   if (0._dp .le. sL) then
     F = flux_l
@@ -1538,9 +1542,10 @@ end subroutine estimate_speeds_hlld
 !> uL/uR are primitive on entry and conservative on exit. degenerate is set
 !> when sR - sL vanishes, and F is then left for the caller to replace with
 !> its LLF fallback.
-subroutine hlld_flux(uL, uR, flux_l, flux_r, sL, sR, flux_dim, F, degenerate)
+subroutine hlld_flux(uL, uR, xC, flux_l, flux_r, sL, sR, flux_dim, F, degenerate)
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(inout) :: uL(nw_phys), uR(nw_phys)
+  real(dp), intent(in)    :: xC(ndim)
   real(dp), intent(in)    :: flux_l(nw_flux), flux_r(nw_flux)
   real(dp), intent(in)    :: sL, sR
   integer,  intent(in)    :: flux_dim
@@ -1560,8 +1565,8 @@ subroutine hlld_flux(uL, uR, flux_l, flux_r, sL, sR, flux_dim, F, degenerate)
   ptL = uL(iw_e) + 0.5_dp*(uL(iw_mag(1))**2 + uL(iw_mag(2))**2 + uL(iw_mag(3))**2)
   ptR = uR(iw_e) + 0.5_dp*(uR(iw_mag(1))**2 + uR(iw_mag(2))**2 + uR(iw_mag(3))**2)
 
-  call to_conservative(uL)
-  call to_conservative(uR)
+  call to_conservative(uL, xC)
+  call to_conservative(uR, xC)
 
   if (0._dp .le. sL) then
     F = flux_l

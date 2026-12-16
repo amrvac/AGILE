@@ -475,7 +475,7 @@ end subroutine vec_cyl_to_car
     double precision, intent(in) :: qt
 
     integer :: iigrid, igrid, ix1, ix2, ix3
-    double precision :: u(1:nw_phys)
+    double precision :: u(1:nw_phys), xloc(1:ndim)
 
     if (srmhd_small_density <= 0.0d0 .and. srmhd_small_pressure <= 0.0d0) return
 
@@ -483,18 +483,19 @@ end subroutine vec_cyl_to_car
     do iigrid = 1, igridstail_active
        igrid = igrids_active(iigrid)
 
-       ${GPU_LOOP_VECTOR("collapse(3) private(u)")}$
+       ${GPU_LOOP_VECTOR("collapse(3) private(u, xloc)")}$
        do ix3 = ixGlo3, ixGhi3
           do ix2 = ixGlo2, ixGhi2
              do ix1 = ixGlo1, ixGhi1
 
                 u = bg(1)%w(ix1, ix2, ix3, 1:nw_phys, igrid)
-                call to_primitive(u)
+                xloc(1:ndim) = bgeo%x(ix1, ix2, ix3, 1:ndim, igrid)
+                call to_primitive(u, xloc)
 
                 u(iw_rho) = max(u(iw_rho), srmhd_small_density)
                 u(iw_e)   = max(u(iw_e),   srmhd_small_pressure)
 
-                call to_conservative(u)
+                call to_conservative(u, xloc)
                 bg(1)%w(ix1, ix2, ix3, 1:nw_phys, igrid) = u
 
              end do

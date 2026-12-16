@@ -225,6 +225,7 @@ contains
        ixImin3:ixImax3,1:nw)
 
     real(dp)        :: u(nw_phys), u_in(nw_phys), val
+    real(dp)        :: xloc(ndim)
     real(dp)        :: frac(3)
     integer         :: loc(3)
     integer         :: idim, tangent1, tangent2, pos_row, inner_row, iw, n_bc
@@ -265,7 +266,7 @@ contains
        if (bc_phy_first_row) lo3 = lo3 - 1
     end select
 
-    ${GPU_LOOP_VECTOR('collapse(3) private(u, u_in, val, loc, frac, iw, n_bc, jx1, jx2, jx3, kx1, kx2, kx3)')}$
+    ${GPU_LOOP_VECTOR('collapse(3) private(u, u_in, xloc, val, loc, frac, iw, n_bc, jx1, jx2, jx3, kx1, kx2, kx3)')}$
     do ix3 = lo3, hi3
        do ix2 = lo2, hi2
           do ix1 = lo1, hi1
@@ -287,13 +288,15 @@ contains
                 ! bc_data_init made sure every physical variable has data here
                 if (interp_phy_first_row) then
                    u_in = w(kx1,kx2,kx3,1:nw_phys)
-                   call to_primitive(u_in)
+                   xloc(1:ndim) = x(kx1,kx2,kx3,1:ndim)
+                   call to_primitive(u_in, xloc)
                 end if
                 do iw = 1, nw_phys
                    u(iw) = bc_interp(bc_data_ix(iw,iB), loc, frac)
                    if (interp_phy_first_row) u(iw) = 2 * u(iw) - u_in(iw)
                 end do
-                call to_conservative(u)
+                xloc(1:ndim) = x(ix1,ix2,ix3,1:ndim)
+                call to_conservative(u, xloc)
                 w(ix1,ix2,ix3,1:nw_phys) = u
              end if
              ! Conserved data, and any variables beyond the physical ones

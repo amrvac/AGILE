@@ -54,12 +54,13 @@ end subroutine estimate_speeds_${solver}$
 
 
 #:def star_flux_dummy(solver)
-subroutine ${solver}$_flux(uL, uR, flux_l, flux_r, sL, sR, flux_dim, F, degenerate)
+subroutine ${solver}$_flux(uL, uR, xC, flux_l, flux_r, sL, sR, flux_dim, F, degenerate)
 #ifndef _CRAYFTN
   use mod_comm_lib, only: mpistop
 #endif
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(inout) :: uL(nw_phys), uR(nw_phys)
+  real(dp), intent(in)    :: xC(ndim)
   real(dp), intent(in)    :: flux_l(nw_flux), flux_r(nw_flux)
   real(dp), intent(in)    :: sL, sR
   integer,  intent(in)    :: flux_dim
@@ -153,9 +154,10 @@ end subroutine addsource_geometry
 !> the Riemann solver. Genuinely empty by default: a physics module without
 !> auxiliary variables and without a floor of its own needs nothing here, and
 !> the call is inlined away.
-pure subroutine fix_prim_state(u)
+pure subroutine fix_prim_state(u, xC)
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(inout) :: u(nw_phys)
+  real(dp), intent(in)    :: xC(ndim)
 
 end subroutine fix_prim_state
 #:enddef
@@ -185,9 +187,10 @@ end subroutine modify_face_states
 !> consistent with its other components. Genuinely empty by default: it is
 !> called by set_aux_all, prolong_2nd and coarsen_grid for every physics, and
 !> a physics module without auxiliaries has nothing to refresh.
-pure subroutine set_aux(u)
+pure subroutine set_aux(u, xC)
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(inout) :: u(nw_phys)
+  real(dp), intent(in)    :: xC(ndim)
 
 end subroutine set_aux
 #:enddef

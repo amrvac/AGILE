@@ -527,9 +527,10 @@ end subroutine addsource_geometry
 #:endif
 
 #:def to_primitive()
-pure subroutine to_primitive(u)
+pure subroutine to_primitive(u, xC)
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(inout) :: u(nw_phys)
+  real(dp), intent(in)    :: xC(ndim)
 
   u(iw_mom(1)) = u(iw_mom(1))/u(iw_rho)
 
@@ -540,9 +541,10 @@ end subroutine to_primitive
 #:enddef
 
 #:def to_conservative()  
-pure subroutine to_conservative(u)
+pure subroutine to_conservative(u, xC)
   ${GPU_ROUTINE_SEQ()}$
   real(dp), intent(inout) :: u(nw_phys)
+  real(dp), intent(in)    :: xC(ndim)
 
   ! Compute energy from pressure and kinetic energy
   u(iw_e) = u(iw_e) * inv_gamma_1 + 0.5_dp * u(iw_rho) * &
@@ -563,9 +565,10 @@ end subroutine to_conservative
   !> Both default to zero, in which case the max() calls only clip values
   !> that were already negative and leave every admissible state bit-for-bit
   !> unchanged. Only the face states are floored, not the cell averages.
-  pure subroutine fix_prim_state(u)
+  pure subroutine fix_prim_state(u, xC)
     ${GPU_ROUTINE_SEQ()}$
     real(dp), intent(inout) :: u(nw_phys)
+    real(dp), intent(in)    :: xC(ndim)
 
     u(iw_rho) = max(u(iw_rho), ffhd_small_density)
     u(iw_e)   = max(u(iw_e),   ffhd_small_pressure)

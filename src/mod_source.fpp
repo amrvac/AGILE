@@ -93,7 +93,7 @@ contains
                      wCT   = bg(1)%w(ix1,ix2,ix3, 1:nw_phys, n)
                      wnew  = wCT
                      wprim = wCT
-                     call to_primitive( wprim )
+                     call to_primitive( wprim, xloc )
 
                      call addsource_local(0.5d0*dt,&
                           0.5d0, qt, wCT,&
