@@ -969,12 +969,12 @@ module mod_fix_conserve
      integer :: ix1, ix2, ix3 !JESSE ADDED
      integer :: nxCo1,nxCo2,nxCo3, iw, ix, ipe_neighbor, ineighbor, nbuf,&
          ibufnext, nw1
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' and not defined('METRIC')
      double precision :: CoFiratio
 #:endif
 
      nw1=nw0-1+nwfluxin
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' and not defined('METRIC')
      ! The flux is divided by volume of fine cell. We need, however,
      ! to divide by volume of coarse cell => muliply by volume ratio
      CoFiratio=one/dble(2**ndim)
@@ -1056,7 +1056,7 @@ module mod_fix_conserve
              end select
 
              ! remove coarse flux
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' and not defined('METRIC')
                 ${GPU_LOOP_VECTOR("collapse(3)")}$
                 do ix3=ixMlo3,ixMhi3
                   do ix2=ixMlo2,ixMhi2 
@@ -1102,7 +1102,7 @@ module mod_fix_conserve
                ixmax3=ixmin3-1+nxCo3
                if (ipe_neighbor==mype) then
                  iotherside=3-iside
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' and not defined('METRIC')
                      ${GPU_LOOP_VECTOR("collapse(3)")}$
                      do ix3=1,nxCo3 
                         do ix2=1,nxCo2 
@@ -1160,7 +1160,7 @@ module mod_fix_conserve
                !    ibuf=ibufnext
                !  end if
                else
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' and not defined('METRIC')
                    ! Two transverse indices plus the variable index: every iteration
                    ! lands in a distinct cell of a distinct variable, and the buffer
                    ! offset is a pure function of the three, so all three collapse.
@@ -1237,7 +1237,7 @@ module mod_fix_conserve
              end select
 
              ! remove coarse flux
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' and not defined('METRIC')
                 ${GPU_LOOP_VECTOR("collapse(3)")}$
                 do ix3=ixMlo3,ixMhi3
                   do ix1=ixMlo1,ixMhi1 
@@ -1284,7 +1284,7 @@ module mod_fix_conserve
                if (ipe_neighbor==mype) then
                  iotherside=3-iside
 
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' and not defined('METRIC')
                    ${GPU_LOOP_VECTOR("collapse(3)")}$
                    do ix3=1,nxCo3 
                      do ix1=1,nxCo1 
@@ -1341,7 +1341,7 @@ module mod_fix_conserve
                !    ibuf=ibufnext
                !  end if
                else
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' and not defined('METRIC')
                    ! Two transverse indices plus the variable index: every iteration
                    ! lands in a distinct cell of a distinct variable, and the buffer
                    ! offset is a pure function of the three, so all three collapse.
@@ -1418,7 +1418,7 @@ module mod_fix_conserve
              end select
 
              ! remove coarse flux
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' and not defined('METRIC')
                ${GPU_LOOP_VECTOR("collapse(3)")}$
                do ix2=ixMlo2,ixMhi2
                  do ix1=ixMlo1,ixMhi1 
@@ -1463,7 +1463,7 @@ module mod_fix_conserve
                ixmax3=ix
                if (ipe_neighbor==mype) then
                  iotherside=3-iside
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' and not defined('METRIC')
                    ${GPU_LOOP_VECTOR("collapse(3)")}$
                    do ix2=1,nxCo2 
                      do ix1=1,nxCo1 
@@ -1520,7 +1520,7 @@ module mod_fix_conserve
                !    ibuf=ibufnext
                !  end if
                else
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' and not defined('METRIC')
                    ! Two transverse indices plus the variable index: every iteration
                    ! lands in a distinct cell of a distinct variable, and the buffer
                    ! offset is a pure function of the three, so all three collapse.

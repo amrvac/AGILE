@@ -26,7 +26,7 @@ contains
 @:addsource_local()
 @:addsource_nonlocal()
 @:addsource_compact()
-#:if GEOM != 'Cartesian'
+#:if GEOM != 'Cartesian' or defined('METRIC')
 @:addsource_geometry()
 #:endif
 @:get_aux()
@@ -145,7 +145,7 @@ end subroutine finite_volume_local
 #! divide by the *coarse* cell's volume and sum the four fine faces without a
 #! volume ratio, since the fine face areas add up to the coarse one exactly.
 #:def FV_CELL_UPDATE(d, flo, fhi)
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' and not defined('METRIC')
                    bgb%w(ix1, ix2, ix3, 1:nw_flux, n) = bgb%w(ix1, ix2, ix3, 1:nw_flux,&
                         n) + qdt * (${flo}$ &
                         - ${fhi}$) * inv_dr(${d}$)
@@ -158,7 +158,7 @@ end subroutine finite_volume_local
 
                    select case (neighbor_type_${d}$m)
                    case (neighbor_fine)
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' and not defined('METRIC')
                       if (ix${d}$.eq.ixOmin${d}$) pflux(1,${d}$)%flux(${pfx[d]}$,1:nw_flux,n) &
                            = qdt * inv_dr(${d}$) * ${flo}$
 #:else
@@ -166,7 +166,7 @@ end subroutine finite_volume_local
                            = qdt * bgeo%surfaceC(${lower[d]}$, ${d}$, n) * ${flo}$
 #:endif
                    case (neighbor_coarse)
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' and not defined('METRIC')
                       if (ix${d}$.eq.ixOmin${d}$) fC${d}$(1,${fcx[d]}$,1:nw_flux) = - qdt * inv_dr(${d}$) * ${flo}$
 #:else
                       if (ix${d}$.eq.ixOmin${d}$) fC${d}$(1,${fcx[d]}$,1:nw_flux) = - qdt * bgeo%surfaceC(${lower[d]}$, ${d}$, n) * ${flo}$
@@ -175,7 +175,7 @@ end subroutine finite_volume_local
 
                    select case (neighbor_type_${d}$p)
                    case (neighbor_fine)
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' and not defined('METRIC')
                       if (ix${d}$.eq.ixOmax${d}$) pflux(2,${d}$)%flux(${pfx[d]}$,1:nw_flux,n) &
                            = - qdt * inv_dr(${d}$) * ${fhi}$
 #:else
@@ -183,7 +183,7 @@ end subroutine finite_volume_local
                            = - qdt * bgeo%surfaceC(ix1, ix2, ix3, ${d}$, n) * ${fhi}$
 #:endif
                    case (neighbor_coarse)
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' and not defined('METRIC')
                       if (ix${d}$.eq.ixOmax${d}$) fC${d}$(2,${fcx[d]}$,1:nw_flux) = qdt * inv_dr(${d}$) * ${fhi}$
 #:else
                       if (ix${d}$.eq.ixOmax${d}$) fC${d}$(2,${fcx[d]}$,1:nw_flux) = qdt * bgeo%surfaceC(ix1, ix2, ix3, ${d}$, n) * ${fhi}$
@@ -241,7 +241,7 @@ end subroutine finite_volume_local
     real(dp)               :: wprim(nw_phys), wCT(nw_phys), wnew(nw_phys)
     ! Block corner in the logical coordinate, for building face positions.
     real(dp)               :: xlo(ndim)
-#:if GEOM != 'Cartesian'
+#:if GEOM != 'Cartesian' or defined('METRIC')
     ! Inverse cell volume, and the (upper minus lower) face area over volume
     ! per direction, which the curvilinear geometric source terms need.
     real(dp)               :: inv_dvol, dAdV(ndim)
@@ -325,7 +325,7 @@ $:FACE_FLUX(d, 0, 'fx', faceflux_proc)
              end do
           end do
 
-          ${GPU_LOOP_VECTOR("collapse(ndim)" + (" private(inv_dvol)" if GEOM != 'Cartesian' else ""))}$
+          ${GPU_LOOP_VECTOR("collapse(ndim)" + (" private(inv_dvol)" if GEOM != 'Cartesian' or defined('METRIC') else ""))}$
           do ix3=ixOmin3,ixOmax3
              do ix2=ixOmin2,ixOmax2
                 do ix1=ixOmin1,ixOmax1
@@ -337,7 +337,7 @@ $:FV_CELL_UPDATE(d, 'fface(%s, 1:nw_flux)' % lower[d], 'fface(ix1, ix2, ix3, 1:n
           ! Direction ${d}$. Each cell computes both of its faces itself, so
           ! every interior face is computed twice, but no per-block face
           ! buffer is needed.
-          ${GPU_LOOP_VECTOR("collapse(ndim) private(tmp4, xC, fxlo, fx" + (", inv_dvol" if GEOM != 'Cartesian' else "") + ")")}$
+          ${GPU_LOOP_VECTOR("collapse(ndim) private(tmp4, xC, fxlo, fx" + (", inv_dvol" if GEOM != 'Cartesian' or defined('METRIC') else "") + ")")}$
           do ix3=ixOmin3,ixOmax3
              do ix2=ixOmin2,ixOmax2
                 do ix1=ixOmin1,ixOmax1
@@ -350,19 +350,19 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
 #:endif
 
 #:endfor
-#:if GEOM != 'Cartesian' or defined('SOURCE_LOCAL') or defined('SOURCE_NONLOCAL') or defined('SOURCE_COMPACT')
+#:if GEOM != 'Cartesian' or defined('SOURCE_LOCAL') or defined('SOURCE_NONLOCAL') or defined('SOURCE_COMPACT') or defined('METRIC')
           ! Geometric and optional source terms, on the state all three
           ! directions have updated, as before
-          ${GPU_LOOP_VECTOR("collapse(ndim) private(wnew, tmp, xloc" + (", wCT" if defined('SOURCE_LOCAL') else "") + (", wprim" if defined('SOURCE_LOCAL') or GEOM != 'Cartesian' else "") + (", inv_dvol, dAdV" if GEOM != 'Cartesian' else "") + (", tmp1,tmp2,tmp3,xs1,xs2,xs3" if defined('SOURCE_COMPACT') else "") + (", dloc" if defined('SOURCE_LOCAL') or defined('SOURCE_NONLOCAL') or defined('SOURCE_COMPACT') else "") + ")")}$
+          ${GPU_LOOP_VECTOR("collapse(ndim) private(wnew, tmp, xloc" + (", wCT" if defined('SOURCE_LOCAL') else "") + (", wprim" if defined('SOURCE_LOCAL') or GEOM != 'Cartesian' or defined('METRIC') else "") + (", inv_dvol, dAdV" if GEOM != 'Cartesian' or defined('METRIC') else "") + (", tmp1,tmp2,tmp3,xs1,xs2,xs3" if defined('SOURCE_COMPACT') else "") + (", dloc" if defined('SOURCE_LOCAL') or defined('SOURCE_NONLOCAL') or defined('SOURCE_COMPACT') else "") + ")")}$
           do ix3=ixOmin3,ixOmax3
              do ix2=ixOmin2,ixOmax2
                 do ix1=ixOmin1,ixOmax1
                    xloc(1:ndim) = bgeo%x(ix1, ix2, ix3, 1:ndim, n)
-#:if GEOM != 'Cartesian'
+#:if GEOM != 'Cartesian' or defined('METRIC')
                    inv_dvol = 1.0_dp / bgeo%dvolume(ix1, ix2, ix3, n)
 #:endif
 
-#:if GEOM != 'Cartesian' 
+#:if GEOM != 'Cartesian' or defined('METRIC')
                    ! Add the geometric (curvature) source terms that the
                    ! flux-divergence form of the momentum equations leaves over
                    ! in a curvilinear coordinate system.
@@ -382,7 +382,7 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
 #:if defined('SOURCE_LOCAL') or defined('SOURCE_NONLOCAL') or defined('SOURCE_COMPACT')
                    ! The optional source terms want a physical cell size. In a
                    ! curvilinear build that is bgeo%ds, not the logical spacing.
-  #:if GEOM == 'Cartesian'
+  #:if GEOM == 'Cartesian' or defined('METRIC')
                    dloc = dr
   #:else
                    dloc = bgeo%ds(ix1, ix2, ix3, 1:ndim, n)

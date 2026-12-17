@@ -152,28 +152,34 @@ contains
       call mpistop("Unknown geometry specified")
     end select
 
+#:if defined('METRIC') and PHYS !='grmhd'
+    call mpistop("Custom metrics are only implemented for phys='grmhd'")
+#:endif
+
     ! The coordinate system is a compile-time choice in AGILE: the GEOM define
     ! (set from `geometry` in &meshlist) specializes the finite-volume kernels.
     ! Guard against a mod_usr that disagrees with what the code was built for.
 #:if GEOM == 'spherical'
     if (coordinate /= spherical) call mpistop("meshlist geometry is spherical, &
        &but mod_usr set a non-spherical coordinate system")
-  #:if PHYS not in ('rho', 'hd', 'ffhd', 'srhd', 'mhd', 'srmhd')
+  
+    
+  #:if PHYS not in ('rho', 'hd', 'ffhd', 'srhd', 'mhd', 'srmhd', 'grmhd')
     ! Only physics modules that define the addsource_geometry macro can be run
     ! curvilinear; without it the momentum equations would silently miss their
     ! curvature terms.
     call mpistop("geometry='spherical' is only implemented for phys='rho', &
-       &phys='hd', phys='ffhd', phys='srhd', phys='mhd' and phys='srmhd'")
+       &phys='hd', phys='ffhd', phys='srhd', phys='mhd', phys='srmhd' and phys='grmhd'")
   #:endif
 #:elif GEOM == 'cylindrical'
     if (coordinate /= cylindrical) call mpistop("meshlist geometry is &
        &cylindrical, but mod_usr set a non-cylindrical coordinate system")
-  #:if PHYS not in ('rho', 'hd', 'ffhd', 'srhd', 'mhd', 'srmhd')
+  #:if PHYS not in ('rho', 'hd', 'ffhd', 'srhd', 'mhd', 'srmhd', 'grmhd')
     ! Only physics modules that define the addsource_geometry macro can be run
     ! curvilinear; without it the momentum equations would silently miss their
     ! curvature terms.
     call mpistop("geometry='cylindrical' is only implemented for phys='rho', &
-       &phys='hd', phys='ffhd', phys='srhd', phys='mhd' and phys='srmhd'")
+       &phys='hd', phys='ffhd', phys='srhd', phys='mhd', phys='srmhd' and phys='grmhd'")
   #:endif
 #:else
     if (coordinate /= Cartesian) call mpistop("meshlist geometry is Cartesian, &
@@ -502,7 +508,7 @@ contains
     do iigrid = 1, igridstail
        ${GPU_UPDATE_HOST('bgeo%x(:,:,:,:,igrids(iigrid))')}$
        ${GPU_UPDATE_HOST('bgeoc%x(:,:,:,:,igrids(iigrid))')}$
-#:if GEOM != 'Cartesian'
+#:if GEOM != 'Cartesian' or defined('METRIC')
        ! A Cartesian build has no metrics to fetch - they are not allocated -
        ! so there this reduces to exactly sync_positions_host.
        ${GPU_UPDATE_HOST('bgeo%dvolume(:,:,:,igrids(iigrid)), bgeo%surfaceC(:,:,:,:,igrids(iigrid)), bgeo%ds(:,:,:,:,igrids(iigrid)), bgeo%dx(:,:,:,:,igrids(iigrid))')}$

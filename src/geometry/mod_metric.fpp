@@ -4,7 +4,7 @@
 #:include "mod_coord_templates.fpp"
 #:endmute
 
-
+#:if defined('METRIC')
 !=============================================================================
 !
 ! Metric and geometry for general covariant coordinates.
@@ -130,10 +130,10 @@ contains
   !=============================================================================
   !> Full inverse spatial metric gamma^ij and, optionally, sqrt(gamma) at a
   !> point.
-  subroutine get_gammainv_matrix(x,ginv)
+  subroutine get_gammainv_matrix(x,g_inv)
     ${GPU_ROUTINE_SEQ()}$
     double precision, intent(in)            :: x(3)
-    double precision, intent(out)           :: ginv(3,3)
+    double precision, intent(out)           :: g_inv(3,3)
     
     ! .. local ..
     double precision                        :: g(3,3), det, g_ii
@@ -148,7 +148,7 @@ contains
       end do
    else
       call get_gamma_matrix(x,g)
-      call invert_sym3(g,ginv,det)
+      call invert_sym3(g,g_inv,det)
    end if
 
   end subroutine get_gammainv_matrix
@@ -220,7 +220,6 @@ contains
   !=============================================================================
 
   subroutine init_metric()
-    use mod_global_parameters
     ! .. local ..
     integer                            :: i,j,k,inonzero
     double precision                   :: dummy
@@ -627,3 +626,5 @@ contains
 
 
 end module mod_metric
+
+#:endif

@@ -6,7 +6,7 @@
 
   
 #:def coord_vars() 
-  character*20                   :: coordinates
+  
   logical                        :: init_from_g4 = .false.  ! We don't provide the four-metric
 
   ! Constant 3+1 metric of 'cartfunky', set in &coord_list (read by

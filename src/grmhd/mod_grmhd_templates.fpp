@@ -609,7 +609,7 @@
 
     s_u = (rho / mu * lfac + b_sqr) * v_u(flux_dim) - v_dot_b * b_u(flux_dim)
 
-    call get_gammainv_matrix(x, g_inv)
+    call get_gammainv_matrix(xC, g_inv)
 
     do i=1, 3
 

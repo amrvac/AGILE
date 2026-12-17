@@ -43,7 +43,7 @@ contains
 
           dxinv(1)=one/dx1;dxinv(2)=one/dx2;dxinv(3)=one/dx3;
 
-          ${GPU_LOOP_VECTOR("collapse(ndim) reduction(min:dtmin_mype) private(u, xloc, cmaxtot, cmax, idims, qdtnew, dxloc" + (", dxinv" if GEOM != 'Cartesian' else "") + ")")}$
+          ${GPU_LOOP_VECTOR("collapse(ndim) reduction(min:dtmin_mype) private(u, xloc, cmaxtot, cmax, idims, qdtnew, dxloc" + (", dxinv" if GEOM != 'Cartesian' or defined('METRIC') else "") + ")")}$
           do ix3=ixMlo3,ixMhi3 
              do ix2=ixMlo2,ixMhi2 
                 do ix1=ixMlo1,ixMhi1 
@@ -51,7 +51,7 @@ contains
                    xloc(1:ndim) = bgeo%x(ix1, ix2, ix3, 1:ndim, igrid)
                    call to_primitive(u, xloc)
 
-#:if GEOM != 'Cartesian'
+#:if GEOM != 'Cartesian' or defined('METRIC')
                    ! In a curvilinear system the coordinate spacing is not a
                    ! length. The CFL length per direction is the one the
                    ! flux update itself sets, V / A: the first-order update

@@ -394,6 +394,12 @@ module mod_global_parameters
   !> Read from &meshlist and turned into the GEOM fypp define by the config
   !> system; must be consistent with the set_coordinate_system call in mod_usr.
   character(len=std_len) :: geometry='Cartesian'
+
+  !> the coordinate system specified for mod_metric
+  !> only relevant for grmhd builds
+  !> consistent with curvilinear geometries
+  character*20                   :: coordinates='flat'
+
   
   ! Physics factors
 

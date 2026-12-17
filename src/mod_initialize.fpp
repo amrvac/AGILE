@@ -123,7 +123,7 @@ contains
     ! written, and is pulled back only on demand.
     ${GPU_ENTER_DATA_COPYIN('bgeo%x')}$
     ${GPU_ENTER_DATA_COPYIN('bgeoc%x')}$
-#:if GEOM != 'Cartesian'
+#:if GEOM != 'Cartesian' or defined('METRIC')
     ${GPU_ENTER_DATA_COPYIN('bgeo%ds, bgeo%dvolume, bgeo%surfaceC, bgeo%dx')}$
     ${GPU_ENTER_DATA_COPYIN('bgeoc%ds, bgeoc%dvolume, bgeoc%surfaceC, bgeoc%dx')}$
 #:endif
@@ -374,7 +374,7 @@ contains
     ! max_blocks blocks a rank could ever own, allocated whether or not the
     ! blocks exist: on a 12 GB card, max_blocks = 4096 with block_nx = 16 is
     ! the difference between ~0.9 GB and ~4.1 GB of them.
-#:if GEOM != 'Cartesian'
+#:if GEOM != 'Cartesian' or defined("METRIC")
     allocate( geo%ds(ixGextmin1:ixGextmax1,ixGextmin2:ixGextmax2,&
          ixGextmin3:ixGextmax3, 1:ndim, 1:max_blocks) )
     allocate( geo%dvolume(ixGextmin1:ixGextmax1,ixGextmin2:ixGextmax2,&

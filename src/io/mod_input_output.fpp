@@ -198,7 +198,6 @@ contains
     use mod_limiter
     use mod_slice
     use mod_geometry
-    use mod_metric
     use mod_source
     use mod_input_output_helper, only: get_names_from_string
 
