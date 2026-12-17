@@ -552,6 +552,7 @@
     real(dp) :: alpha, beta(3)
     integer  :: i
     real(dp) :: rho, mu, lfac, tau, p, small_b_sqr
+    real(dp) :: g_inv(3,3)
 
 
     
@@ -608,6 +609,8 @@
 
     s_u = (rho / mu * lfac + b_sqr) * v_u(flux_dim) - v_dot_b * b_u(flux_dim)
 
+    call get_gammainv_matrix(x, g_inv)
+
     do i=1, 3
 
       s_d = (rho / mu * lfac + b_sqr) * v_d(i) - v_dot_b * b_d(i)
@@ -619,8 +622,8 @@
 
       ! magnetic flux V^d B^i - V^i B^d, with the transport velocity
       ! V^i = alpha v^i - beta^i (zero for i = flux_dim)
-      flux(iw_mag(i)) = (alpha*v_u(flux_dim) - beta(flux_dim))*b_u(i) &
-         - (alpha*v_u(i) - beta(i))*b_u(flux_dim) - b_u(flux_dim)*beta(i)
+      flux(iw_mag(i)) = tr_v(flux_dim)*b_u(i) &
+         - tr_v(i)*b_u(flux_dim) - b_u(flux_dim)*beta(i) + alpha*g_inv(i,flux_dim)*u(psi_)
 
     end do
 
@@ -943,7 +946,7 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
   ! .. local ..
   real(dp)                 :: dalpha, dbeta 
   real(dp)                 :: w_uu, w_ud, dgdk, g, dummy
-  integer                  :: i, j, k
+  integer                  :: i, j, k, l
   real(dp), dimension(3)   :: source_mom,  source_b
   real(dp)                 :: source_e, source_psi
   real(dp), dimension(3)   :: v_u, v_d, b_u, b_d
@@ -1031,6 +1034,10 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
 
       source_e = source_e  - s_u*dalpha
 
+      do i=1,3
+        source_b(i) = source_b(i) + psi*dalpha*gamma_inv(i,j)
+      end do
+
       source_psi = source_psi + b_u(j)*dalpha
     end if
 
@@ -1075,6 +1082,11 @@ subroutine addsource_geometry(qdt, wprim, wnew, x, dAdV)
         source_mom(j) = source_mom(j) + tmp*alpha
 
         source_psi = source_psi - 0.5d0*psi*gamma_inv(k,i)*beta*dgdk
+
+        do l=1,3
+          source_b(l) = source_b(l) + alpha*psi*dgdk*(0.5d0*gamma_inv(k,i)*gamma_inv(l,j) - gamma_inv(i,j)*gamma_inv(l,k))
+        end do
+
 
       end do
     end do

@@ -136,11 +136,20 @@ contains
     double precision, intent(out)           :: ginv(3,3)
     
     ! .. local ..
-    double precision                        :: g(3,3), det
+    double precision                        :: g(3,3), det, g_ii
+    integer                                 :: i
     !-----------------------------------------------------------------------------
 
-    call get_gamma_matrix(x,g)
-    call invert_sym3(g,ginv,det)
+    if (space_is_diagonal) then
+      g_inv = 0.0d0
+      do i=1,3
+         call get_g_component(i,i,x,g_ii)
+         g_inv(i,i) = 1/g_ii
+      end do
+   else
+      call get_gamma_matrix(x,g)
+      call invert_sym3(g,ginv,det)
+   end if
 
   end subroutine get_gammainv_matrix
   !=============================================================================
@@ -149,17 +158,25 @@ contains
          double precision, intent(in)            :: x(3)
          double precision,  intent(out) :: sqrtgamma
          double precision                       :: g(3,3)
-         double precision              :: c11,c12,c13
+         double precision              :: c11,c12,c13, g_ii
+         integer                       :: i
 
-         call get_gamma_matrix(x, g)
+         if (space_is_diagonal) then
+            sqrtgamma=1.0d0
+            do i=1,3
+               call get_g_component(i,i,x,g_ii)
+               sqrtgamma = sqrtgamma*g_ii
+            end do
 
+         else 
+            call get_gamma_matrix(x, g)
+            c11 = g(2,2)*g(3,3) - g(2,3)*g(2,3)
+            c12 = g(1,3)*g(2,3) - g(1,2)*g(3,3)
+            c13 = g(1,2)*g(2,3) - g(1,3)*g(2,2)
 
-         c11 = g(2,2)*g(3,3) - g(2,3)*g(2,3)
-         c12 = g(1,3)*g(2,3) - g(1,2)*g(3,3)
-         c13 = g(1,2)*g(2,3) - g(1,3)*g(2,2)
-
-         sqrtgamma =  g(1,1)*c11 + g(1,2)*c12 + g(1,3)*c13
-
+            sqrtgamma =  g(1,1)*c11 + g(1,2)*c12 + g(1,3)*c13
+         end if
+         
          sqrtgamma = sqrt(sqrtgamma)
 
          end subroutine get_sqrtgamma_numerical
