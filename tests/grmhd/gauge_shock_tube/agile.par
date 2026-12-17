@@ -40,7 +40,7 @@
  /
 
  &meshlist
-   geometry         = 'custom'
+   geometry         = 'Cartesian'
    coordinates      = 'cartfunky'
    max_blocks       = 64
    refine_max_level = 1

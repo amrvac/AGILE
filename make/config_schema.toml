@@ -51,6 +51,15 @@ name = "LOG_RADIUS"
 flags = ["fypp", "hash"]
 default = false
 
+
+# Flag to activate covariant geometries for grmhd module
+# Should only be used with grmhd module
+[components.metric]
+type = "flag"
+name = "METRIC"
+flags = ["fypp", "hash"]
+default = false
+
 [methodlist]
 [methodlist.phys]
 type = "option"
@@ -59,6 +68,7 @@ options = ["rho", "hd", "ffhd", "srhd", "mhd", "srmhd", "grmhd"]
 flags = ["fypp", "hash"]
 default = "hd"
 implies.ffhd = ["components.fill_nwextra_analytic"]
+implies.grmhd = ["components.metric"]
 
 [methodlist.flux_adaptive_diffusion]
 type = "flag"
@@ -280,9 +290,9 @@ implies.logCylindrical = ["components.log_radius"]
 [meshlist.coordinates]
 type = "option"
 name = "COORD"
-options = ["cartfunky"]
+options = ["flat","cartfunky"]
 flags = ["fypp", "hash"]
-default = "cartfunky"
+default = "flat"
 
 [filelist]
 [filelist.snap_compress_zfp]
