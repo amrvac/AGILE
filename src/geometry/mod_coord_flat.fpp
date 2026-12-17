@@ -7,25 +7,10 @@
 ! Flat geometry as default for grmhd
 ! Currently just a copy of cartfunky
   
+
+!Flat coordinates are the default, shouldnt need any variables
 #:def coord_vars() 
   
-  logical                        :: init_from_g4 = .false.  ! We don't provide the four-metric
-
-  ! Constant 3+1 metric of 'cartfunky', set in &coord_list (read by
-  ! init_coord). The defaults are flat space in Cartesian coordinates.
-  !> Lapse alpha
-  double precision, public :: coord_alpha = 1.0d0
-  !> Contravariant shift vector beta^i
-  double precision, public :: coord_beta1 = 0.0d0
-  double precision, public :: coord_beta2 = 0.0d0
-  double precision, public :: coord_beta3 = 0.0d0
-  !> Diagonal of the spatial metric gamma_ii (the off-diagonal elements are zero)
-  double precision, public :: coord_g11 = 1.0d0
-  double precision, public :: coord_g22 = 1.0d0
-  double precision, public :: coord_g33 = 1.0d0
-  ${GPU_DECLARE_CREATE('coord_alpha, coord_beta1, coord_beta2, coord_beta3')}$
-  ${GPU_DECLARE_CREATE('coord_g11, coord_g22, coord_g33')}$
-
     
 #:enddef
 
@@ -47,21 +32,7 @@
     character(len=*), intent(in) :: files(:)
     integer                      :: n
 
-    namelist /coord_list/ coord_alpha, coord_beta1, coord_beta2, coord_beta3, &
-       coord_g11, coord_g22, coord_g33
 
-    do n = 1, size(files)
-       open(unitpar, file=trim(files(n)), status="old")
-       read(unitpar, coord_list, end=111)
-111    close(unitpar)
-    end do
-
-    if (coord_alpha <= 0.0d0) call mpistop("coord_list: coord_alpha must be positive")
-    if (coord_g11 <= 0.0d0 .or. coord_g22 <= 0.0d0 .or. coord_g33 <= 0.0d0) &
-       call mpistop("coord_list: coord_g11, coord_g22, coord_g33 must be positive")
-
-    ${GPU_UPDATE_DEVICE('coord_alpha, coord_beta1, coord_beta2, coord_beta3')}$
-    ${GPU_UPDATE_DEVICE('coord_g11, coord_g22, coord_g33')}$
 
   end subroutine read_coord_params
 
@@ -105,7 +76,7 @@
     
 
 
-    alpha = coord_alpha
+    alpha = 1.0d0
 
     if(present(iszero)) iszero = .false.
     if (present(dalphadj_iszero)) dalphadj_iszero = .true.
@@ -132,80 +103,203 @@
     !-----------------------------------------------------------------------------
     
 
-    select case (idir)
-    case (1)
-       beta = coord_beta1
-    case (2)
-       beta = coord_beta2
-    case default
-       beta = coord_beta3
-    end select
+    beta =0.0d0
 
-    if(present(iszero)) iszero = .false.
+    if(present(iszero)) iszero = .true.
     ! \partial_j \beta^i
     if (present(dbetaidj)) dbetaidj = 0.0d0
     if (present(dbetaidj_iszero)) dbetaidj_iszero = .true.
 
   end subroutine get_beta
   !=============================================================================
-pure subroutine get_g_component(iin,jin,x,g,iszero,dgdk_iszero,dgdk,kdir)
-    ${GPU_ROUTINE_SEQ()}$
+  #:if GEOM == 'Cartesian'
+   pure subroutine get_g_component(iin,jin,x,g,iszero,dgdk_iszero,dgdk,kdir)
+      ${GPU_ROUTINE_SEQ()}$
 
-    ! This is at the heart of the scheme: Set the (spatial) metric components here
-    ! and only here...
-    ! Indices of the metric are down (covariant) g_{ij}
-    ! The optional argument iszero is true if the element is identically zero
-    ! The optional arguments dgdk and kdir request derivatives of the metric
-    ! \partial_k g_{ij} ; i=iin, j=jin, k=kdir
-    ! The optional argument dgdk_iszero
-    integer, intent(in)                      :: iin,jin
-    integer, optional, intent(in)            :: kdir
-    double precision, intent(in)             :: x(3)
-    double precision, intent(out)            :: g
-    logical, optional, intent(out)           :: iszero, dgdk_iszero
-    double precision, optional, intent(out)  :: dgdk
-    ! .. local ..
-    integer                                  :: i,j
-    !-----------------------------------------------------------------------------
-    !if(present(dgdk) .and. .not. present(kdir) .or. present(dgdk_iszero) &
-    !   .and. .not. present(kdir)) call mpistop("get_g_component: derivatives &
-    !  requested without &direction or output-slot given.")
+      ! This is at the heart of the scheme: Set the (spatial) metric components here
+      ! and only here...
+      ! Indices of the metric are down (covariant) g_{ij}
+      ! The optional argument iszero is true if the element is identically zero
+      ! The optional arguments dgdk and kdir request derivatives of the metric
+      ! \partial_k g_{ij} ; i=iin, j=jin, k=kdir
+      ! The optional argument dgdk_iszero
+      integer, intent(in)                      :: iin,jin
+      integer, optional, intent(in)            :: kdir
+      double precision, intent(in)             :: x(3)
+      double precision, intent(out)            :: g
+      logical, optional, intent(out)           :: iszero, dgdk_iszero
+      double precision, optional, intent(out)  :: dgdk
+      ! .. local ..
+      integer                                  :: i,j
+      !-----------------------------------------------------------------------------
 
-    ! metric is symmetric: swap indices if needed:
-    ! User needs only to provide values for i<=j (upper triangle).  
-    if (iin>jin) then
-       i=jin; j=iin
-    else
-       i=iin; j=jin
-    end if
+      ! metric is symmetric: swap indices if needed:
+      ! User needs only to provide values for i<=j (upper triangle).  
+      if (iin>jin) then
+         i=jin; j=iin
+      else
+         i=iin; j=jin
+      end if
 
-    ! Diagonal unity
-    if (i==j) then
-       if(present(iszero)) iszero = .false.
+      ! Diagonal unity
+      if (i==j) then
+         if(present(iszero)) iszero = .false.
 
-       select case (i)
-       case (1)
-          g = coord_g11
-       case (2)
-          g = coord_g22
-       case default
-          g = coord_g33
-       end select
- 
-    else
-       if(present(iszero)) iszero = .true.
+         g=1.0d0
+   
+      else
+         if(present(iszero)) iszero = .true.
 
-       g = 0.0d0
+         g = 0.0d0
 
-    end if
+      end if
 
 
-    if (present(dgdk)) dgdk = 0.0d0
-    if(present(dgdk_iszero)) dgdk_iszero = .true.
-    if (present(kdir)) continue
+      if (present(dgdk)) dgdk = 0.0d0
+      if(present(dgdk_iszero)) dgdk_iszero = .true.
+      if (present(kdir)) continue
 
-  end subroutine get_g_component
+   end subroutine get_g_component
+  #:elif GEOM == 'cylindrical'
+      pure subroutine get_g_component(iin,jin,x,g,iszero,dgdk_iszero,dgdk,kdir)
+      ${GPU_ROUTINE_SEQ()}$
+
+      ! This is at the heart of the scheme: Set the (spatial) metric components here
+      ! and only here...
+      ! Indices of the metric are down (covariant) g_{ij}
+      ! The optional argument iszero is true if the element is identically zero
+      ! The optional arguments dgdk and kdir request derivatives of the metric
+      ! \partial_k g_{ij} ; i=iin, j=jin, k=kdir
+      ! The optional argument dgdk_iszero
+      integer, intent(in)                      :: iin,jin
+      integer, optional, intent(in)            :: kdir
+      double precision, intent(in)             :: x(3)
+      double precision, intent(out)            :: g
+      logical, optional, intent(out)           :: iszero, dgdk_iszero
+      double precision, optional, intent(out)  :: dgdk
+      ! .. local ..
+      integer                                  :: i,j
+      !-----------------------------------------------------------------------------
+
+      ! metric is symmetric: swap indices if needed:
+      ! User needs only to provide values for i<=j (upper triangle).  
+      if (iin>jin) then
+         i=jin; j=iin
+      else
+         i=iin; j=jin
+      end if
+
+      ! Diagonal unity
+      if (i==j) then
+         if(present(iszero)) iszero = .false.
+
+         if (i==3) then
+            g=x(1)**2
+         else
+            g=1.0d0 
+         end if
+         
+      else
+         if(present(iszero)) iszero = .true.
+
+         g = 0.0d0
+
+      end if
+
+      if (present(dgdk)) dgdk = 0.0d0
+      if (present(dgdk_iszero)) dgdk_iszero = .true.
+      if (present(kdir) .and. (present(dgdk_iszero) .or. present(dgdk))) then
+         if (i==3 .and. j==3 .and. kdir==1) then
+            if (present(dgdk)) dgdk = 2.0d0*x(1)
+            if(present(dgdk_iszero)) dgdk_iszero = .false.
+         end if
+      end if
+
+
+
+   end subroutine get_g_component
+
+   #:elif GEOM == 'spherical'
+      pure subroutine get_g_component(iin,jin,x,g,iszero,dgdk_iszero,dgdk,kdir)
+      ${GPU_ROUTINE_SEQ()}$
+
+      ! This is at the heart of the scheme: Set the (spatial) metric components here
+      ! and only here...
+      ! Indices of the metric are down (covariant) g_{ij}
+      ! The optional argument iszero is true if the element is identically zero
+      ! The optional arguments dgdk and kdir request derivatives of the metric
+      ! \partial_k g_{ij} ; i=iin, j=jin, k=kdir
+      ! The optional argument dgdk_iszero
+      integer, intent(in)                      :: iin,jin
+      integer, optional, intent(in)            :: kdir
+      double precision, intent(in)             :: x(3)
+      double precision, intent(out)            :: g
+      logical, optional, intent(out)           :: iszero, dgdk_iszero
+      double precision, optional, intent(out)  :: dgdk
+      ! .. local ..
+      integer                                  :: i,j
+      !-----------------------------------------------------------------------------
+
+      ! metric is symmetric: swap indices if needed:
+      ! User needs only to provide values for i<=j (upper triangle).  
+      if (iin>jin) then
+         i=jin; j=iin
+      else
+         i=iin; j=jin
+      end if
+
+      ! Diagonal unity
+      if (i==j) then
+         if(present(iszero)) iszero = .false.
+
+         if (i==1) then
+            g=1.0d0 
+            
+         else if (i==2) then
+            g=x(1)**2
+         else 
+            g=x(1)**2*sin(x(2))**2
+            
+         end if
+         
+      else
+         if(present(iszero)) iszero = .true.
+
+         g = 0.0d0
+
+      end if
+
+      if (present(dgdk)) dgdk = 0.0d0
+      if (present(dgdk_iszero)) dgdk_iszero = .true.
+      if (present(kdir) .and. (present(dgdk_iszero) .or. present(dgdk))) then
+         if (i==2 .and. j==2 .and. kdir==1) then
+            if (present(dgdk)) dgdk = 2.0d0*x(1)
+            if (present(dgdk_iszero)) dgdk_iszero = .false.
+
+         else if (i==3 .and. j==3 .and. kdir==1) then
+            if (present(dgdk)) dgdk = 2.0d0*x(1)*sin(x(2))**2
+            if (present(dgdk_iszero)) dgdk_iszero = .false.
+
+         else if (i==3 .and. j==3 .and. kdir==2) then
+            if (present(dgdk)) dgdk = 2.0d0*x(1)*sin(x(2))*cos(x(2))
+            if (present(dgdk_iszero)) dgdk_iszero = .false.
+
+         end if
+      end if
+
+
+
+   end subroutine get_g_component
+
+
+
+  #:endif
+
+
+
 #:enddef
 
 #:endif
+
+
 
