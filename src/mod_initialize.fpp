@@ -124,8 +124,11 @@ contains
     ${GPU_ENTER_DATA_COPYIN('bgeo%x')}$
     ${GPU_ENTER_DATA_COPYIN('bgeoc%x')}$
 #:if GEOM != 'Cartesian' or defined('METRIC')
-    ${GPU_ENTER_DATA_COPYIN('bgeo%ds, bgeo%dvolume, bgeo%surfaceC, bgeo%dx')}$
-    ${GPU_ENTER_DATA_COPYIN('bgeoc%ds, bgeoc%dvolume, bgeoc%surfaceC, bgeoc%dx')}$
+    ${GPU_ENTER_DATA_COPYIN('bgeo%dvolume, bgeo%surfaceC, bgeo%dx')}$
+    ${GPU_ENTER_DATA_COPYIN('bgeoc%dvolume, bgeoc%surfaceC, bgeoc%dx')}$
+    #:if not defined('METRIC')
+       ${GPU_ENTER_DATA_COPYIN('bgeo%ds, bgeoc%ds')}$
+    #:endif
 #:endif
 
     do igrid = 1, max_blocks
@@ -374,9 +377,12 @@ contains
     ! max_blocks blocks a rank could ever own, allocated whether or not the
     ! blocks exist: on a 12 GB card, max_blocks = 4096 with block_nx = 16 is
     ! the difference between ~0.9 GB and ~4.1 GB of them.
+
 #:if GEOM != 'Cartesian' or defined("METRIC")
-    allocate( geo%ds(ixGextmin1:ixGextmax1,ixGextmin2:ixGextmax2,&
-         ixGextmin3:ixGextmax3, 1:ndim, 1:max_blocks) )
+    #:if not defined('METRIC')
+      allocate( geo%ds(ixGextmin1:ixGextmax1,ixGextmin2:ixGextmax2,&
+          ixGextmin3:ixGextmax3, 1:ndim, 1:max_blocks) )
+    #:endif
     allocate( geo%dvolume(ixGextmin1:ixGextmax1,ixGextmin2:ixGextmax2,&
          ixGextmin3:ixGextmax3, 1:max_blocks) )
     allocate( geo%surfaceC(ixGmin1-1:ixGmax1,ixGmin2-1:ixGmax2,&

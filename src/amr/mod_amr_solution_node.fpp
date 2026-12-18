@@ -424,7 +424,6 @@ contains
 
     integer          :: ix1,ix2,ix3
     integer          :: ixCoGmax1,ixCoGmax2,ixCoGmax3
-    integer          :: j
     ! last cell in each direction whose centre is measured from the lower corner
     integer          :: iup1,iup2,iup3
     ! cell spacing of the block and of its coarse representative
@@ -445,7 +444,7 @@ contains
 #:endif
 #:if defined('METRIC')
    !vector cell centre to pass to metric functions
-   double precision, dimension(3) :: p
+   double precision, dimension(3) :: p, xbar, surf, d
 #:endif
 
 
@@ -473,7 +472,9 @@ contains
     ! mesh, and from its upper corner in the outer ghost layer, so that the
     ! overlapping ghost cells of two neighbouring blocks come out identical to
     ! the last bit.
-    ${GPU_PARALLEL_LOOP("collapse(3) private(p1,p2,p3" + (", fL,fR,rc,ds1,rbar" if GEOM != 'Cartesian' and not defined('METRIC') else "") + (", uu,tbar" if GEOM == 'spherical' and not defined('METRIC')  else "") +(", p" if defined('METRIC') else "") + ")")}$
+    ! Only run for non METRIC builds, all METRIC quantities are filled in the external loop.
+#:if not defined('METRIC')
+    ${GPU_PARALLEL_LOOP("collapse(3) private(p1,p2,p3" + (", fL,fR,rc,ds1,rbar" if GEOM != 'Cartesian'  else "") + (", uu,tbar" if GEOM == 'spherical'   else "") + ")")}$
     do ix3=ixGlo3,ixGhi3
        do ix2=ixGlo2,ixGhi2
           do ix1=ixGlo1,ixGhi1
@@ -493,7 +494,7 @@ contains
                 p3 = xmax3 + (dble(ix3-ixMhi3)-half)*d3
              end if
 
-   #:if not defined('METRIC')
+
       #:if GEOM == 'Cartesian'
                   ! uniform weight in every direction, so the barycentre of a cell
                   ! is its midpoint and the logical coordinate is the physical one
@@ -540,43 +541,13 @@ contains
                         rc*ds1*dsin(p2-half*d2)*d3
                   if (ix3==ixGlo3) bgeo%surfaceC(ix1,ix2,ixGlo3-1,3,igrid) = rc*ds1*d2
       #:endif
-   #:else 
-            p=[p1,p2,p3]
 
-            bgeo%dx(ix1,ix2,ix3,1,igrid) = d1
-            bgeo%dx(ix1,ix2,ix3,2,igrid) = d2
-            bgeo%dx(ix1,ix2,ix3,3,igrid) = d3
-
-            bgeo%ds(ix1,ix2,ix3,1,igrid) = d1
-            bgeo%ds(ix1,ix2,ix3,2,igrid) = d2
-            bgeo%ds(ix1,ix2,ix3,3,igrid) = d3
-
-            !integrates volume, barycentre and upper surfaces in one go, see mod_metric
-            call int_cell(p,bgeo%dx(ix1,ix2,ix3,:,igrid),bgeo%dvolume(ix1,ix2,ix3,igrid),&
-                         bgeo%x(ix1,ix2,ix3,:,igrid), bgeo%surfaceC(ix1,ix2,ix3,:,igrid))
-                        
-            !integrates lower surfaces, see mod_metric
-            if (ix1==ixGlo1) then
-               call int_surfaceL(1,  p ,bgeo%dx(ix1,ix2,ix3,:,igrid),  &
-                              bgeo%surfaceC(ix1-1,ix2,ix3,1,igrid))
-
-            end if
-            if (ix2==ixGlo2) then
-               call int_surfaceL(2,  p ,bgeo%dx(ix1,ix2,ix3,:,igrid),  &
-                              bgeo%surfaceC(ix1,ix2-1,ix3,2,igrid))
-
-            end if
-            if (ix3==ixGlo3) then
-               call int_surfaceL(3,  p ,bgeo%dx(ix1,ix2,ix3,:,igrid),  &
-                              bgeo%surfaceC(ix1,ix2,ix3-1,3,igrid))
-            end if
-         
-#:endif
           end do
        end do
     end do
+#:endif
 
-#:if GEOM != 'Cartesian' and not defined('METRIC')
+#:if GEOM != 'Cartesian' or defined('METRIC')
     ! ---- volumes and cell sizes, over the extended range ----
     ! Curvilinear only: in a Cartesian build every one of these is the uniform
     ! rnode spacing, which its kernels read from rnode directly, so none of
@@ -590,33 +561,86 @@ contains
     ! derivatives at x, consistent with geometric factors evaluated at x.
     ! It is not the CFL length: setdt takes that from dvolume and surfaceC,
     ! which on an axis is a third below this extent.
-    ${GPU_PARALLEL_LOOP("collapse(3) private(e1,e2,fL,fR,rc,ds1,rbar" + (",uu,tbar" if GEOM == 'spherical' else "") + ")")}$
+    ! Fills all geometric quantities for a METRIC build to save unnecessary repeat integration
+    ${GPU_PARALLEL_LOOP("collapse(3) private("+("e1,e2,fL,fR,rc,ds1,rbar" if not defined('METRIC') else "p,xbar,surf,d") + (",uu,tbar" if GEOM == 'spherical' and not defined('METRIC') else "") + ")")}$
     do ix3=ixGextmin3,ixGextmax3
        do ix2=ixGextmin2,ixGextmax2
           do ix1=ixGextmin1,ixGextmax1
-          
+#:if not defined('METRIC')
              e1 = xmin1 + (dble(ix1-nghostcells)-half)*d1
              e2 = xmin2 + (dble(ix2-nghostcells)-half)*d2
              @:RADIAL_CELL(e1, d1)
              bgeo%dx(ix1,ix2,ix3,1,igrid) = ds1
              bgeo%dx(ix1,ix2,ix3,2,igrid) = d2
              bgeo%dx(ix1,ix2,ix3,3,igrid) = d3
-
-#:if GEOM == 'cylindrical'
+             
+  #:if GEOM == 'cylindrical'
              bgeo%dvolume(ix1,ix2,ix3,igrid) = dabs(rc)*ds1*d2*d3
              bgeo%ds(ix1,ix2,ix3,1,igrid)  = ds1
              bgeo%ds(ix1,ix2,ix3,2,igrid)  = d2
              bgeo%ds(ix1,ix2,ix3,3,igrid)  = rbar*d3
-#:elif GEOM == 'spherical'
+  #:elif GEOM == 'spherical'
              bgeo%dvolume(ix1,ix2,ix3,igrid) = (rc*rc+ds1*ds1/12.0d0)*ds1 &
                   *two*dabs(dsin(e2))*dsin(half*d2)*d3
              @:POLAR_BARYCENTRE(e2, d2)
              bgeo%ds(ix1,ix2,ix3,1,igrid)  = ds1
              bgeo%ds(ix1,ix2,ix3,2,igrid)  = rbar*d2
              bgeo%ds(ix1,ix2,ix3,3,igrid)  = rbar*dsin(tbar)*d3
+  #:endif
 
 
+#:else
+             if (ix1 <= iup1) then
+                p(1) = xmin1 + (dble(ix1-nghostcells)-half)*d1
+             else
+                p(1) = xmax1 + (dble(ix1-ixMhi1)-half)*d1
+             end if
+             if (ix2 <= iup2) then
+                p(2) = xmin2 + (dble(ix2-nghostcells)-half)*d2
+             else
+                p(2) = xmax2 + (dble(ix2-ixMhi2)-half)*d2
+             end if
+             if (ix3 <= iup3) then
+                p(3) = xmin3 + (dble(ix3-nghostcells)-half)*d3
+             else
+                p(3) = xmax3 + (dble(ix3-ixMhi3)-half)*d3
+             end if
+
+            bgeo%dx(ix1,ix2,ix3,1,igrid) = d1
+            bgeo%dx(ix1,ix2,ix3,2,igrid) = d2
+            bgeo%dx(ix1,ix2,ix3,3,igrid) = d3
+
+            d = [d1,d2,d3]
+
+            !integrates volume, barycentre and upper surfaces in one go, see mod_metric
+            call int_cell(p,d,bgeo%dvolume(ix1,ix2,ix3,igrid),&
+                         xbar, surf)
+
+            if (ix1 >= ixGlo1 .and. ix2 >= ixGlo2 .and. ix3 >= ixGlo3 .and. &
+                    ix1 <= ixGhi1 .and. ix2 <= ixGhi2 .and. ix3 <= ixGhi3) then
+
+                bgeo%x(ix1,ix2,ix3,:,igrid) = xbar
+                bgeo%surfaceC(ix1,ix2,ix3,:,igrid) = surf
+
+                !integrates lower surfaces, see mod_metric
+                if (ix1==ixGlo1) then
+                  call int_surfaceL(1,  p ,d, bgeo%surfaceC(ix1-1,ix2,ix3,1,igrid))
+
+                end if
+                if (ix2==ixGlo2) then
+                  call int_surfaceL(2,  p ,d,  bgeo%surfaceC(ix1,ix2-1,ix3,2,igrid))
+
+                end if
+                if (ix3==ixGlo3) then
+                  call int_surfaceL(3,  p ,d, bgeo%surfaceC(ix1,ix2,ix3-1,3,igrid))
+                end if
+            end if
+                        
+ 
+
+            
 #:endif
+
           end do
        end do
     end do
@@ -627,7 +651,7 @@ contains
     ! neighbouring coarse block whose ghost cells have to match - and its
     ! spacing is doubled, so one loop covers positions, volumes and areas.
     ! As above, only the positions exist in a Cartesian build.
-    ${GPU_PARALLEL_LOOP("collapse(3) private(p1,p2,p3" + (", fL,fR,rc,ds1,rbar" if GEOM != 'Cartesian' and not defined('METRIC') else "") + (", uu,tbar" if GEOM == 'spherical' and not defined('METRIC') else "") + (", p" if defined('METRIC') else "")+")")}$
+    ${GPU_PARALLEL_LOOP("collapse(3) private(p1,p2,p3" + (", fL,fR,rc,ds1,rbar" if GEOM != 'Cartesian' and not defined('METRIC') else "") + (", uu,tbar" if GEOM == 'spherical' and not defined('METRIC') else "") + (", p,d" if defined('METRIC') else "")+")")}$
     do ix3=1,ixCoGmax3
        do ix2=1,ixCoGmax2
           do ix1=1,ixCoGmax1
@@ -694,28 +718,22 @@ contains
                bgeoc%dx(ix1,ix2,ix3,1,igrid) = c1
                bgeoc%dx(ix1,ix2,ix3,2,igrid) = c2
                bgeoc%dx(ix1,ix2,ix3,3,igrid) = c3
+               
+               d=[c1,c2,c3]
 
-               bgeoc%ds(ix1,ix2,ix3,1,igrid) = c1
-               bgeoc%ds(ix1,ix2,ix3,2,igrid) = c2
-               bgeoc%ds(ix1,ix2,ix3,3,igrid) = c3
-
-               call int_cell(p,bgeoc%dx(ix1,ix2,ix3,:,igrid),&
-                     bgeoc%dvolume(ix1,ix2,ix3,igrid), bgeoc%x(ix1,ix2,ix3,:,igrid),&
-                     bgeoc%surfaceC(ix1,ix2,ix3,:,igrid))
+               call int_cell(p,d, bgeoc%dvolume(ix1,ix2,ix3,igrid), bgeoc%x(ix1,ix2,ix3,:,igrid),&
+                          bgeoc%surfaceC(ix1,ix2,ix3,:,igrid))
 
                if (ix1==ixGlo1) then
-                  call int_surfaceL(1,  p ,bgeoc%dx(ix1,ix2,ix3,:,igrid),  &
-                                 bgeoc%surfaceC(ix1-1,ix2,ix3,1,igrid))
+                  call int_surfaceL(1,  p ,d, bgeoc%surfaceC(ix1-1,ix2,ix3,1,igrid))
                end if
 
                if (ix2==ixGlo2) then
-                  call int_surfaceL(2,  p ,bgeoc%dx(ix1,ix2,ix3,:,igrid),  &
-                                 bgeoc%surfaceC(ix1,ix2-1,ix3,2,igrid))
+                  call int_surfaceL(2,  p ,d, bgeoc%surfaceC(ix1,ix2-1,ix3,2,igrid))
                end if
 
                if (ix3==ixGlo3) then
-                  call int_surfaceL(3,  p ,bgeoc%dx(ix1,ix2,ix3,:,igrid),  &
-                                 bgeoc%surfaceC(ix1,ix2,ix3-1,3,igrid))
+                  call int_surfaceL(3,  p ,d, bgeoc%surfaceC(ix1,ix2,ix3-1,3,igrid))
                end if
 
    
@@ -899,8 +917,10 @@ contains
     ! array.  That is deliberate: any host reader that turns out to need one
     ! after all faults here instead of quietly reading nonsense.
 #:if GEOM != 'Cartesian' or defined('METRIC')
-    s%ds(ixGextmin1:ixGextmax1,ixGextmin2:ixGextmax2,ixGextmin3:ixGextmax3,&
-       1:ndim) => geo%ds(:,:,:,:,igrid)
+    #:if not defined('METRIC')
+      s%ds(ixGextmin1:ixGextmax1,ixGextmin2:ixGextmax2,ixGextmin3:ixGextmax3,&
+        1:ndim) => geo%ds(:,:,:,:,igrid)
+    #:endif
     s%dvolume(ixGextmin1:ixGextmax1,ixGextmin2:ixGextmax2,&
        ixGextmin3:ixGextmax3) => geo%dvolume(:,:,:,igrid)
     s%surfaceC(ixGmin1-1:ixGmax1,ixGmin2-1:ixGmax2,ixGmin3-1:ixGmax3,1:ndim) &

@@ -511,8 +511,11 @@ contains
 #:if GEOM != 'Cartesian' or defined('METRIC')
        ! A Cartesian build has no metrics to fetch - they are not allocated -
        ! so there this reduces to exactly sync_positions_host.
-       ${GPU_UPDATE_HOST('bgeo%dvolume(:,:,:,igrids(iigrid)), bgeo%surfaceC(:,:,:,:,igrids(iigrid)), bgeo%ds(:,:,:,:,igrids(iigrid)), bgeo%dx(:,:,:,:,igrids(iigrid))')}$
-       ${GPU_UPDATE_HOST('bgeoc%dvolume(:,:,:,igrids(iigrid)), bgeoc%surfaceC(:,:,:,:,igrids(iigrid)), bgeoc%ds(:,:,:,:,igrids(iigrid)), bgeoc%dx(:,:,:,:,igrids(iigrid))')}$
+       ${GPU_UPDATE_HOST('bgeo%dvolume(:,:,:,igrids(iigrid)), bgeo%surfaceC(:,:,:,:,igrids(iigrid)), bgeo%dx(:,:,:,:,igrids(iigrid))')}$
+       ${GPU_UPDATE_HOST('bgeoc%dvolume(:,:,:,igrids(iigrid)), bgeoc%surfaceC(:,:,:,:,igrids(iigrid)), bgeoc%dx(:,:,:,:,igrids(iigrid))')}$
+       #:if not defined ('METRIC')
+          ${GPU_UPDATE_HOST('bgeo%ds(:,:,:,:,igrids(iigrid)), bgeoc%ds(:,:,:,:,igrids(iigrid))')}$
+       #:endif 
 #:endif
     end do
 

@@ -85,7 +85,7 @@ contains
                   do ix1=ixOmin1,ixOmax1
                      
                      xloc(1:ndim) = bgeo%x(ix1, ix2, ix3, 1:ndim, n)
-#:if GEOM == 'Cartesian'
+#:if GEOM == 'Cartesian' or defined('METRIC')
                      dloc = dr
 #:else
                      dloc = bgeo%ds(ix1, ix2, ix3, 1:ndim, n)
