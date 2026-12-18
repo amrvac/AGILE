@@ -12,7 +12,7 @@
 #:def phys_vars()
 
   integer, parameter :: dp = kind(0.0d0)
-  integer, parameter, public              :: nw_phys=2+2*ndim+1+${N_TRACER_}$ &
+  integer, parameter, public              :: nw_phys=2+2*ndim+1+${N_TRACER_}$+${NW_STATIC}$ &
 #:if defined('HYPERTC_ANISO')
     + ndim
 #:elif defined('HYPERTC')
@@ -34,6 +34,8 @@
   !> Slots nw_recon+1:nw_phys are left to fix_prim_state, which must rebuild
   !> them before the Riemann solver reads the face state.
   integer, parameter, public              :: nw_recon=nw_flux
+
+@:static_vars()
 
   !> Whether an energy equation is used
   logical, public                         :: mhd_energy = .true.
@@ -109,6 +111,9 @@
 
   !> Freeze rho/v/B and evolve only the energy equation (compile-time MHD_ENERGY_ONLY flag)
   logical, public                         :: mhd_energy_only = .false.
+
+  !> B = B0(x) + B1 with a static B0 (compile-time B0SPLIT flag), see mod_mhd_split_templates.fpp
+  logical, public                         :: mhd_b0_split = .false.
 
   !> sig_par = tc_kappa_par (constant, no T^2.5); takes precedence over tc_kappa0_par when > 0
   double precision, public                :: tc_kappa_par = -1.0d0
@@ -202,7 +207,7 @@
       mhd_hyperbolic_thermal_conduction_anisotropic, &
       tc_kappa_par, tc_kappa_perp, &
       H_ion_fr, He_ion_fr, He_ion_fr2, &
-      mhd_energy_only, &
+      mhd_energy_only, mhd_b0_split, &
       mhd_small_pressure, mhd_small_density
 
     do n = 1, size(files)
@@ -408,6 +413,8 @@
     #:endfor
     ${GPU_UPDATE_DEVICE('tracer')}$
 #:endif
+
+@:register_static_vars()
 
     ! set number of variables which need update ghostcells
     nwgc=nwflux

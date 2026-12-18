@@ -5,6 +5,18 @@
 ! On non-Cray compilers, these call mpistop with a descriptive message.
 ! On Cray, STOP cannot be inlined into OpenACC kernels, so dummies just return -1. 
 
+#! Static variables behind the flux variables (a split-off background): their
+#! number, their slot parameters and their registration. A physics module
+#! places static_vars() in phys_vars and register_static_vars() in phys_init;
+#! a splitting overlay such as mhd/mod_mhd_split_templates.fpp fills them in.
+#:set NW_STATIC = 0
+
+#:def static_vars()
+#:enddef
+
+#:def register_static_vars()
+#:enddef
+
 #:def estimate_speeds_minmax()
 subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
 #ifndef _CRAYFTN
