@@ -16,7 +16,7 @@
 
 
 
-#:def coord_funcs()
+#:def init_coord()
 
   subroutine init_coord()
     use mod_global_parameters, only: par_files
@@ -24,7 +24,12 @@
     call read_coord_params(par_files)
 
   end subroutine init_coord
-  !=============================================================================
+#:enddef
+
+
+
+#:def read_coord_params()
+
   !> Read &coord_list from the par files and copy the metric to the device.
   !> Parameters not given keep their defaults (flat space).
   subroutine read_coord_params(files)
@@ -35,9 +40,11 @@
 
 
   end subroutine read_coord_params
+#:enddef
 
 
-  !=============================================================================
+
+#:def get_sqrtgamma_analytic()
 
    subroutine get_sqrtgamma_analytic(x,sqrtgamma,is_analytic)
     ${GPU_ROUTINE_SEQ()}$
@@ -57,7 +64,12 @@
     if(present(is_analytic)) is_analytic = .false.
 
   end subroutine get_sqrtgamma_analytic
-  !=============================================================================
+#:enddef
+
+
+
+#:def get_alpha()
+
    subroutine get_alpha(x,alpha,iszero,dalphadj_iszero,dalphadj,jdir)
     ${GPU_ROUTINE_SEQ()}$
 
@@ -83,7 +95,12 @@
     if (present(dalphadj)) dalphadj = 0.0d0
 
   end subroutine get_alpha
-  !=============================================================================
+#:enddef
+
+
+
+#:def get_beta()
+
    subroutine get_beta(idir,x,beta,iszero,dbetaidj_iszero,dbetaidj,jdir)
     ${GPU_ROUTINE_SEQ()}$
 
@@ -111,7 +128,12 @@
     if (present(dbetaidj_iszero)) dbetaidj_iszero = .true.
 
   end subroutine get_beta
-  !=============================================================================
+#:enddef
+
+
+
+#:def get_g_component()
+
   #:if GEOM == 'Cartesian'
    pure subroutine get_g_component(iin,jin,x,g,iszero,dgdk_iszero,dgdk,kdir)
       ${GPU_ROUTINE_SEQ()}$
@@ -160,6 +182,7 @@
       if (present(kdir)) continue
 
    end subroutine get_g_component
+   
   #:elif GEOM == 'cylindrical'
       pure subroutine get_g_component(iin,jin,x,g,iszero,dgdk_iszero,dgdk,kdir)
       ${GPU_ROUTINE_SEQ()}$

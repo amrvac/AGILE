@@ -73,7 +73,21 @@ module mod_metric
 contains
 !=============================================================================
 
-  @:coord_funcs()
+  @:init_coord()
+  !=============================================================================
+  @:read_coord_params()
+  !=============================================================================
+  @:get_sqrtgamma_analytic()
+  !=============================================================================
+  @:get_alpha()
+  !=============================================================================
+  @:get_beta()
+  !=============================================================================
+  @:get_g_component()
+  !=============================================================================
+  @:get_sqrtgamma()
+
+  @:get_gammainv_matrix()
 
   !=============================================================================
   !> Spatial metric gamma_ij at a point as a full symmetric 3x3 matrix.
@@ -94,107 +108,12 @@ contains
 
   end subroutine get_gamma_matrix
   !=============================================================================
-  !> Inverse and determinant of a symmetric 3x3 matrix, via the adjugate.
-  !> No pivoting, no work arrays and no failure path, so it is device-safe.
-  !> A singular matrix gives Inf/NaN rather than stopping.
-  pure subroutine invert_sym3(g,ginv,det)
-    ${GPU_ROUTINE_SEQ()}$
-    double precision, intent(in)  :: g(3,3)
-    double precision, intent(out) :: ginv(3,3), det
-    ! .. local ..
-    double precision              :: c11,c12,c13,c22,c23,c33, idet
-    !-----------------------------------------------------------------------------
 
-    ! cofactors (the matrix is symmetric, so the adjugate is too)
-    c11 = g(2,2)*g(3,3) - g(2,3)*g(2,3)
-    c12 = g(1,3)*g(2,3) - g(1,2)*g(3,3)
-    c13 = g(1,2)*g(2,3) - g(1,3)*g(2,2)
-    c22 = g(1,1)*g(3,3) - g(1,3)*g(1,3)
-    c23 = g(1,2)*g(1,3) - g(1,1)*g(2,3)
-    c33 = g(1,1)*g(2,2) - g(1,2)*g(1,2)
-
-    det  = g(1,1)*c11 + g(1,2)*c12 + g(1,3)*c13
-    idet = 1.0d0/det
-
-    ginv(1,1) = c11*idet
-    ginv(2,2) = c22*idet
-    ginv(3,3) = c33*idet
-    ginv(1,2) = c12*idet
-    ginv(2,1) = ginv(1,2)
-    ginv(1,3) = c13*idet
-    ginv(3,1) = ginv(1,3)
-    ginv(2,3) = c23*idet
-    ginv(3,2) = ginv(2,3)
-
-  end subroutine invert_sym3
   !=============================================================================
-  !> Full inverse spatial metric gamma^ij and, optionally, sqrt(gamma) at a
-  !> point.
-  subroutine get_gammainv_matrix(x,g_inv)
-    ${GPU_ROUTINE_SEQ()}$
-    double precision, intent(in)            :: x(3)
-    double precision, intent(out)           :: g_inv(3,3)
-    
-    ! .. local ..
-    double precision                        :: g(3,3), det, g_ii
-    integer                                 :: i
-    !-----------------------------------------------------------------------------
-
-    if (space_is_diagonal) then
-      g_inv = 0.0d0
-      do i=1,3
-         call get_g_component(i,i,x,g_ii)
-         g_inv(i,i) = 1/g_ii
-      end do
-   else
-      call get_gamma_matrix(x,g)
-      call invert_sym3(g,g_inv,det)
-   end if
-
-  end subroutine get_gammainv_matrix
-  !=============================================================================
-  subroutine get_sqrtgamma_numerical(x,sqrtgamma)
-         ${GPU_ROUTINE_SEQ()}$
-         double precision, intent(in)            :: x(3)
-         double precision,  intent(out) :: sqrtgamma
-         double precision                       :: g(3,3)
-         double precision              :: c11,c12,c13, g_ii
-         integer                       :: i
-
-         if (space_is_diagonal) then
-            sqrtgamma=1.0d0
-            do i=1,3
-               call get_g_component(i,i,x,g_ii)
-               sqrtgamma = sqrtgamma*g_ii
-            end do
-
-         else 
-            call get_gamma_matrix(x, g)
-            c11 = g(2,2)*g(3,3) - g(2,3)*g(2,3)
-            c12 = g(1,3)*g(2,3) - g(1,2)*g(3,3)
-            c13 = g(1,2)*g(2,3) - g(1,3)*g(2,2)
-
-            sqrtgamma =  g(1,1)*c11 + g(1,2)*c12 + g(1,3)*c13
-         end if
-         
-         sqrtgamma = sqrt(sqrtgamma)
-
-         end subroutine get_sqrtgamma_numerical
+ 
 
 
-   subroutine get_sqrtgamma(x, sqrtgamma)
-      ${GPU_ROUTINE_SEQ()}$
-      double precision, intent(in)  :: x(3)
-      double precision, intent(out) :: sqrtgamma
-
-      if (sqrtgamma_is_analytic) then
-         call get_sqrtgamma_analytic(x,sqrtgamma)
-      else
-         call get_sqrtgamma_numerical(x,sqrtgamma)
-      end if
-
-   end subroutine get_sqrtgamma
-
+   
   subroutine get_gammainv_component_numerical(iin,jin,x,ginv,iszero)
     ${GPU_ROUTINE_SEQ()}$
     ! One component gamma^{iin,jin} of the inverse spatial metric and, on
@@ -230,10 +149,6 @@ contains
 
     ! Initialize the auxiliary subroutines (better strategy):
     call init_coord()
-
-    ! Check if we want to use analytic expression for determinant:
-    call get_sqrtgamma_analytic(x,dummy,&
-       is_analytic=sqrtgamma_is_analytic)
     
     ! Check which components from the spatial part are identical zero:
     do j=1,3
