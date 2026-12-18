@@ -1,6 +1,6 @@
 
  &filelist
-   base_filename    = 'hllc'
+   base_filename    = 'tvdlf'
    typefilelog      = 'regression_test'
    autoconvert      = F
  /
@@ -16,7 +16,7 @@
 
  &methodlist
    time_stepper    = 'threestep'
-   flux_scheme     = 20*'hllc'
+   flux_scheme     = 20*'tvdlf'
    limiter         = 20*'vanleer'
    phys            = 'mhd'
  /

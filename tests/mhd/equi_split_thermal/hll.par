@@ -1,6 +1,6 @@
 
  &filelist
-   base_filename    = 'hlld'
+   base_filename    = 'hll'
    typefilelog      = 'regression_test'
    autoconvert      = F
  /
@@ -16,7 +16,7 @@
 
  &methodlist
    time_stepper    = 'threestep'
-   flux_scheme     = 20*'hlld'
+   flux_scheme     = 20*'hll'
    limiter         = 20*'vanleer'
    phys            = 'mhd'
  /
@@ -32,21 +32,21 @@
  /
 
  &meshlist
-   geometry           = 'spherical'
-   max_blocks         =  64
+   geometry           = 'Cartesian'
+   max_blocks         = 100
    refine_max_level   =  1
    block_nx1          =  8
    block_nx2          =  8
    block_nx3          =  8
-   domain_nx1         =  16
-   domain_nx2         =  16
-   domain_nx3         =  16
-   xprobmin1          =  1.0d0
-   xprobmax1          =  2.0d0
-   xprobmin2          =  0.125d0
-   xprobmax2          =  0.375d0
-   xprobmin3          =  0.0d0
-   xprobmax3          =  0.25d0
+   domain_nx1         = 32
+   domain_nx2         = 32
+   domain_nx3         = 32
+   xprobmin1          = -0.5d0
+   xprobmax1          =  1.5d0
+   xprobmin2          = -0.5d0
+   xprobmax2          =  1.5d0
+   xprobmin3          = -0.5d0
+   xprobmax3          =  1.5d0
  /
 
  &paramlist
@@ -57,10 +57,23 @@
    mhd_glm_extended = .true.
    mhd_equi_split   = .true.
    mhd_gravity      = .true.
+   mhd_equi_thermal = .true.
+   mhd_radiative_cooling = .true.
+   mhd_hyperbolic_thermal_conduction = .true.
+   mhd_hyperbolic_thermal_conduction_anisotropic = .true.
  /
 
  &usr_list
+   tvar   = 0.3d0
+   bturn  = F
    setup  = 'blob'
-   xc     = 1.0606d0, 1.0606d0, 0.1d0
+   xc     = 0.5d0, 0.5d0, 0.5d0
    fsplit = 1.0d0
+ /
+
+ &rc_list
+   ncool      = 4000
+   coolcurve  = 'Colgan_DM'
+   coolmethod = 'exact'
+   Tfix       = T
  /

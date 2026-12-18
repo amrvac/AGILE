@@ -1,6 +1,6 @@
 
  &filelist
-   base_filename    = 'mixed-hllc'
+   base_filename    = 'mixed'
    autoconvert      = F
    typefilelog      = 'regression_test'
  /
@@ -16,7 +16,7 @@
 
  &methodlist
    time_stepper    = 'threestep'
-   flux_scheme     = 20*'hllc'
+   flux_scheme     = 20*'hll'
    limiter         = 20*'vanleer'
    phys            = 'mhd'
  /

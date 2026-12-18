@@ -1221,6 +1221,9 @@ splitting; apart from that a uniform **B0** gives the same `hll` solution. A
 force-free **B0** with **B1** = 0 in uniform gas stays at rest to round-off
 (`tests/mhd/b0_split`, `rope.par`).
 
+The splitting works with `flux_scheme` `'tvdlf'` and `'hll'`; the run stops
+at start-up with `'hllc'` or `'hlld'`.
+
 On curvilinear meshes both routines return components along the mesh axes,
 (r, z, phi) or (r, theta, phi), and **J0** is the true curl: in (r, z, phi)
 J_z = (1/r) d(r B_phi)/dr - (1/r) dB_r/dphi and J_phi = dB_r/dz - dB_z/dr.

@@ -407,11 +407,8 @@ the physical field must add **B0** to `iw_mag`. **B0** and **J0** are static
 `nwextra` variables (`b0_`, `j0_`), filled by `fill_nwextra_device` and
 interpolated to the faces in `muscl_reconstruct_prim`. `bg_assign`/`bg_accum`
 combine only `1:nwgc` and copy such extras, since Runge-Kutta weights add up
-to one only to round-off. The two flux layouts agree to round-off with
-HLLC/HLLD here, and bit for bit when built without fused multiply-add
-(`-Mnofma -gpu=nofma`). `hllc_flux_b0`/`hlld_flux_b0`
-solve in the total field and convert the flux, so the star solvers themselves
-are untouched. The energy flux has no `B0_n psi` term, as upstream: adding
+to one only to round-off. Only `tvdlf` and `hll` are supported: `check_background` stops on
+`hllc`/`hlld`, whose star states would need the total state. The energy flux has no `B0_n psi` term, as upstream: adding
 -B0_n psi makes a uniform-**B0** run equal the unsplit one to print precision
 under `hll` (checked on `mhd/hotplate`), without it they differ by the GLM
 heating. `flux_adaptive_diffusion` also differs, since its factor is per
@@ -436,8 +433,7 @@ be p1 only. The momentum flux has p1 and the energy flux the extra
 gamma p0/(gamma-1) v_n; the sources are rho1 **g** and
 rho **v**.**g** - **J0**.(**v** x **B**), without **J0** x **B0**.
 `phys_to_conserved`/`phys_to_primitive` evaluate `usr_equilibrium` through a
-pointer, as a case may have zeroed the slots. HLLC/HLLD solve in the full
-state and p0 is taken off the momentum flux afterwards. `check_background` also
+pointer, as a case may have zeroed the slots. `check_background` also
 checks the force balance. Tests: `tests/mhd/equi_split`,
 `equi_split_cylindrical`, `equi_split_spherical`; walls holding a fixed state
 must be out of reach of the blob, or split and unsplit runs stop converging

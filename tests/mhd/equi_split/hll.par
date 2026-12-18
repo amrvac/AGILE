@@ -1,6 +1,6 @@
 
  &filelist
-   base_filename    = 'hlld'
+   base_filename    = 'hll'
    typefilelog      = 'regression_test'
    autoconvert      = F
  /
@@ -16,7 +16,7 @@
 
  &methodlist
    time_stepper    = 'threestep'
-   flux_scheme     = 20*'hlld'
+   flux_scheme     = 20*'hll'
    limiter         = 20*'vanleer'
    phys            = 'mhd'
  /
@@ -57,23 +57,10 @@
    mhd_glm_extended = .true.
    mhd_equi_split   = .true.
    mhd_gravity      = .true.
-   mhd_equi_thermal = .true.
-   mhd_radiative_cooling = .true.
-   mhd_hyperbolic_thermal_conduction = .true.
-   mhd_hyperbolic_thermal_conduction_anisotropic = .true.
  /
 
  &usr_list
-   tvar   = 0.3d0
-   bturn  = F
    setup  = 'blob'
    xc     = 0.5d0, 0.5d0, 0.5d0
    fsplit = 1.0d0
- /
-
- &rc_list
-   ncool      = 4000
-   coolcurve  = 'Colgan_DM'
-   coolmethod = 'exact'
-   Tfix       = T
  /

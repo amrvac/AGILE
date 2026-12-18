@@ -1261,51 +1261,6 @@ end subroutine addsource_geometry
 #:enddef
 #:endif
 
-#:if defined('B0SPLIT')
-#:def to_total()
-  !> Turn a split primitive state into the total one, with an empty background
-  pure subroutine to_total(u)
-    ${GPU_ROUTINE_SEQ()}$
-    real(dp), intent(inout) :: u(nw_phys)
-
-    u(iw_mag(1:3)) = u(iw_mag(1:3)) + u(b0_:b0_+2)
-#:if defined('EQUISPLIT')
-    call add_equilibrium(u)
-#:endif
-    u(nw_flux+1:nw_phys) = 0.0_dp
-
-  end subroutine to_total
-#:enddef
-
-#:def to_split_flux()
-  !> Turn the flux of the total state into that of the split one; u supplies
-  !> the background at the face
-  pure subroutine to_split_flux(F, u, flux_dim)
-    use mod_global_parameters, only: cmax_global
-    ${GPU_ROUTINE_SEQ()}$
-    real(dp), intent(inout) :: F(nw_flux)
-    real(dp), intent(in)    :: u(nw_phys)
-    integer,  intent(in)    :: flux_dim
-    real(dp)                :: b0(3), ptotal0
-    integer                 :: idir
-
-    b0(1:3) = u(b0_:b0_+2)
-    ptotal0 = 0.5_dp*(b0(1)**2 + b0(2)**2 + b0(3)**2)
-#:if defined('EQUISPLIT')
-    ptotal0 = ptotal0 + u(p0_)
-#:endif
-
-    do idir = 1, 3
-       F(iw_mom(idir)) = F(iw_mom(idir)) + b0(flux_dim)*b0(idir)
-       if (idir /= flux_dim) F(iw_e) = F(iw_e) - b0(idir)*F(iw_mag(idir))
-    end do
-    F(iw_mom(flux_dim)) = F(iw_mom(flux_dim)) - ptotal0
-    F(psi_) = F(psi_) - cmax_global**2*b0(flux_dim)
-
-  end subroutine to_split_flux
-#:enddef
-#:endif
-
 #:def fix_prim_state()
   !> Make a reconstructed primitive face state admissible before it is handed
   !> to the Riemann solver. The MUSCL reconstruction limits every slot of the

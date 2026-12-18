@@ -25,6 +25,9 @@ contains
     double precision :: x(3), dxc(3), err_curl, err_div, err_force, p_min
     double precision :: max_curl, max_div, max_force, min_p, err(3)
 
+    if (any(flux_method == fs_hllc .or. flux_method == fs_hlld)) call mpistop(&
+         "mhd_b0_split: flux_scheme must be tvdlf or hll")
+
     max_curl  = 0.0d0
     max_div   = 0.0d0
     max_force = 0.0d0

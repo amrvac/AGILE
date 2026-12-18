@@ -1,7 +1,7 @@
-TESTS := mixed-hllc.log rope.log
+TESTS := mixed.log rope.log
 
 include ../../test_rules.make
 
 # Generate dependency rules for the tests
-mixed-hllc.log: mixed-hllc.par
+mixed.log: mixed.par
 rope.log: rope.par

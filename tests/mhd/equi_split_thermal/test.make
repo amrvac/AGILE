@@ -1,7 +1,7 @@
-TESTS := rest.log hlld.log
+TESTS := rest.log hll.log
 
 include ../../test_rules.make
 
 # Generate dependency rules for the tests
-hlld.log: hlld.par
+hll.log: hll.par
 rest.log: rest.par

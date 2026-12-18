@@ -35,10 +35,6 @@ contains
 #:if defined('EQUISPLIT')
 @:add_equilibrium()
 #:endif
-#:if defined('B0SPLIT')
-@:to_total()
-@:to_split_flux()
-#:endif
 @:fix_prim_state()
 @:modify_face_states()
 @:get_cmax()
@@ -756,9 +752,6 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
     real(dp) :: flux_l(nw_flux), flux_r(nw_flux)
     real(dp) :: sL, sR, wmax
     logical  :: degenerate
-#:if defined('B0SPLIT')
-    real(dp) :: utL(nw_phys), utR(nw_phys), flux_tl(nw_flux), flux_tr(nw_flux)
-#:endif
 
     call get_flux(uL, xC, flux_dim, flux_l)
     call get_flux(uR, xC, flux_dim, flux_r)
@@ -767,21 +760,7 @@ $:FV_CELL_UPDATE(d, 'fxlo(1:nw_flux)', 'fx(1:nw_flux)')
     wmax = max(abs(sL), abs(sR))
 
     ! converts uL/uR to conservative
-#:if defined('B0SPLIT')
-    ! solve for the total state
-    utL = uL
-    utR = uR
-    call to_total(utL)
-    call to_total(utR)
-    call get_flux(utL, xC, flux_dim, flux_tl)
-    call get_flux(utR, xC, flux_dim, flux_tr)
-    call ${solver}$_flux(utL, utR, flux_tl, flux_tr, sL, sR, flux_dim, F, degenerate)
-    if (.not. degenerate) call to_split_flux(F, uL, flux_dim)
-    call to_conservative(uL)
-    call to_conservative(uR)
-#:else
     call ${solver}$_flux(uL, uR, flux_l, flux_r, sL, sR, flux_dim, F, degenerate)
-#:endif
 
     if (degenerate) then
       F = 0.5_dp * ((flux_l + flux_r) - wmax * (uR(1:nw_flux) - uL(1:nw_flux)))
