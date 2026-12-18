@@ -17,6 +17,18 @@
 #:def register_static_vars()
 #:enddef
 
+#:def errest_w()
+  !> Value of variable iw that the Lohner estimator looks at
+  pure double precision function errest_w(ix, iw, igrid)
+    use mod_global_parameters
+    ${GPU_ROUTINE_SEQ()}$
+    integer, intent(in) :: ix(3), iw, igrid
+
+    errest_w = bg(1)%w(ix(1), ix(2), ix(3), iw, igrid)
+
+  end function errest_w
+#:enddef
+
 #:def estimate_speeds_minmax()
 subroutine estimate_speeds_minmax(uL, uR, xC, flux_dim, wL, wR)
 #ifndef _CRAYFTN

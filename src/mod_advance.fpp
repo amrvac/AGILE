@@ -300,7 +300,7 @@ contains
     ${GPU_PARALLEL_LOOP_GANG("private(igrid)")}$
     do iigrid=1,igridstail_active; igrid=igrids_active(iigrid);
        ${GPU_LOOP_VECTOR("collapse(ndim+1)")}$
-       do iw = 1, nw
+       do iw = 1, #{if defined('FILL_NWEXTRA_ANALYTIC')}#nwgc#{else}#nw#{endif}#
           do ix3 = ixGlo3, ixGhi3
              do ix2 = ixGlo2, ixGhi2
                 do ix1 = ixGlo1, ixGhi1
@@ -309,6 +309,19 @@ contains
              end do
           end do
        end do
+#:if defined('FILL_NWEXTRA_ANALYTIC')
+       ! static: Runge-Kutta weights add up to one only to round-off
+       ${GPU_LOOP_VECTOR("collapse(ndim+1)")}$
+       do iw = nwgc+1, nw
+          do ix3 = ixGlo3, ixGhi3
+             do ix2 = ixGlo2, ixGhi2
+                do ix1 = ixGlo1, ixGhi1
+                   bgd%w(ix1,ix2,ix3,iw,igrid) = bg1%w(ix1,ix2,ix3,iw,igrid)
+                end do
+             end do
+          end do
+       end do
+#:endif
     end do
 
   end subroutine bg_assign${n}$
@@ -328,7 +341,7 @@ contains
     ${GPU_PARALLEL_LOOP_GANG("private(igrid)")}$
     do iigrid=1,igridstail_active; igrid=igrids_active(iigrid);
        ${GPU_LOOP_VECTOR("collapse(ndim+1)")}$
-       do iw = 1, nw
+       do iw = 1, #{if defined('FILL_NWEXTRA_ANALYTIC')}#nwgc#{else}#nw#{endif}#
           do ix3 = ixGlo3, ixGhi3
              do ix2 = ixGlo2, ixGhi2
                 do ix1 = ixGlo1, ixGhi1
