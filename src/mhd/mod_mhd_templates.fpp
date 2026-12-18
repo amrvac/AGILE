@@ -547,12 +547,6 @@ end subroutine addsource_local
 #:def addsource_compact()
 subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
      xs1, xs2, xs3, qt, wnew, x, dx, qsourcesplit)
-#:if defined('HYPERTC')
-  use mod_global_parameters, only: dt, ndir, smalldouble, courantpar
-#:endif
-#:if defined('ETA_USR')
-  use mod_usr, only: eta_usr
-#:endif
   ${GPU_ROUTINE_SEQ()}$
 
   real(dp), intent(in)     :: qdt, dtfactor, qtC, qt
@@ -564,11 +558,56 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
   real(dp), intent(in)     :: x(1:ndim), dx(1:ndim)
   real(dp), intent(inout)  :: wnew(nw_phys)
   logical, intent(in)      :: qsourcesplit
+
+  if (.not. qsourcesplit) then 
+     !---------------------------------
+     ! unsplit sources
+     !---------------------------------
+
+#:if defined('RESISTIVE')
+     call resistive_source(qdt, qtC, wCTprim1, wCTprim2, wCTprim3, &
+          xs1, xs2, xs3, x, dx, wnew)
+#:endif
+
+#:if defined('EGLM')
+     call eglm_source(qdt, wCTprim1, wCTprim2, wCTprim3, x, dx, wnew)
+#:endif
+
+#:if defined('HYPERTC')
+     call hypertc_source(qdt, wCTprim1, wCTprim2, wCTprim3, dx, wnew)
+#:endif
+
+  else
+     !---------------------------------
+     ! split sources
+     !---------------------------------
+
+     ! Not yet implemented
+
+  end if
+
+end subroutine addsource_compact
+
+#:if defined('RESISTIVE')
+!> Resistive source terms, from the three-point stencils of B along each
+!> direction (see addsource_compact for wCTprim1..3 and xs1..3)
+subroutine resistive_source(qdt, qtC, wCTprim1, wCTprim2, wCTprim3, &
+     xs1, xs2, xs3, x, dx, wnew)
+#:if defined('ETA_USR')
+  use mod_usr, only: eta_usr
+#:endif
+  ${GPU_ROUTINE_SEQ()}$
+
+  real(dp), intent(in)     :: qdt, qtC
+  real(dp), intent(in)     :: wCTprim1(nw_phys,3),wCTprim2(nw_phys,3),wCTprim3(nw_phys,3)
+  real(dp), intent(in)     :: xs1(3,ndim),xs2(3,ndim),xs3(3,ndim)
+  real(dp), intent(in)     :: x(1:ndim), dx(1:ndim)
+  real(dp), intent(inout)  :: wnew(nw_phys)
   ! .. local ..
   real(dp)                 :: laplb_cd2
   real(dp)                 :: Jdir1,Jdir2,Jdir3
   integer                  :: idir
-#:if defined('RESISTIVE') and GEOM != 'Cartesian'
+#:if GEOM != 'Cartesian'
   real(dp)                 :: bc(3), dq(3,3), d2q(3,3), lapb(3), fs(3)
   real(dp)                 :: cw(3), ew(3), hl, hr, rr
   integer                  :: kdir
@@ -580,26 +619,7 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
   real(dp)                 :: Jc(3), xn(1:ndim), eta_c, eta_p, eta_m
   real(dp)                 :: geta(3), getaxj(3)
 #:endif
-#:if defined('EGLM')
-  real(dp)                 :: gpsi(3), divb
-#:endif
-#:if defined('HYPERTC')
-    real(dp) :: Te_c, rho_c, pth_c
-    real(dp) :: gradT(3), Bmag2, Bmag, Bmag2_safe, bgradT
-    real(dp) :: bhat(3), gradT_perp(3), gradTperp_mag
-    real(dp) :: chi, sig_par, sig_perp
-    real(dp) :: q_sat, f_sat_par, f_sat_perp, tau_par, tau_perp
-    real(dp) :: cf2_tc, cmax2_tc
-    real(dp) :: Qpar_proj, Qperp_proj_k
-    integer  :: k_tc
-#:endif
 
-  if (.not. qsourcesplit) then 
-     !---------------------------------
-     ! unsplit sources
-     !---------------------------------
-
-#:if defined('RESISTIVE')
 #:if GEOM == 'Cartesian'
      ! using the compact stencil formulation: with a uniform eta (mhd_eta),
      ! or with eta from the user function eta_usr (ETA_USR)
@@ -824,13 +844,18 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
      wnew(iw_e) = wnew(iw_e) + qdt*mhd_eta*(Jdir1**2+Jdir2**2+Jdir3**2)
   #:endif
 #:endif
+
+end subroutine resistive_source
 #:endif
 
 #:if defined('EGLM')
-     ! Dedner et al. (2002)'s extended GLM sources.
-     gpsi(1) = (wCTprim1(psi_,3)-wCTprim1(psi_,1))/(2.0_dp*dx(1))
-     gpsi(2) = (wCTprim2(psi_,3)-wCTprim2(psi_,1))/(2.0_dp*dx(2))
-     gpsi(3) = (wCTprim3(psi_,3)-wCTprim3(psi_,1))/(2.0_dp*dx(3))
+!> div B from the three-point stencils, with the curvature terms at x
+pure real(dp) function divergence_b(wCTprim1, wCTprim2, wCTprim3, x, dx) result(divb)
+  ${GPU_ROUTINE_SEQ()}$
+
+  real(dp), intent(in)     :: wCTprim1(nw_phys,3),wCTprim2(nw_phys,3),wCTprim3(nw_phys,3)
+  real(dp), intent(in)     :: x(1:ndim), dx(1:ndim)
+
      ! In a curvilinear build dx is the physical cell length (bgeo%ds), so
      ! these central differences are the physical gradient components; and
      ! d(B_i)/ds_i alone, which div B adds to below.
@@ -850,13 +875,54 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
      ! (dx = (dr, dz, r dphi) through it; r > 0 also on the axis).
      divb = divb + wCTprim1(iw_mag(1),2) / x(1)
 #:endif
+
+end function divergence_b
+
+!> Dedner et al. (2002)'s extended GLM sources
+subroutine eglm_source(qdt, wCTprim1, wCTprim2, wCTprim3, x, dx, wnew)
+  ${GPU_ROUTINE_SEQ()}$
+
+  real(dp), intent(in)     :: qdt
+  real(dp), intent(in)     :: wCTprim1(nw_phys,3),wCTprim2(nw_phys,3),wCTprim3(nw_phys,3)
+  real(dp), intent(in)     :: x(1:ndim), dx(1:ndim)
+  real(dp), intent(inout)  :: wnew(nw_phys)
+  ! .. local ..
+  real(dp)                 :: gpsi(3), divb
+  integer                  :: idir
+
+     ! Dedner et al. (2002)'s extended GLM sources.
+     gpsi(1) = (wCTprim1(psi_,3)-wCTprim1(psi_,1))/(2.0_dp*dx(1))
+     gpsi(2) = (wCTprim2(psi_,3)-wCTprim2(psi_,1))/(2.0_dp*dx(2))
+     gpsi(3) = (wCTprim3(psi_,3)-wCTprim3(psi_,1))/(2.0_dp*dx(3))
+     divb = divergence_b(wCTprim1, wCTprim2, wCTprim3, x, dx)
      do idir = 1,3
         wnew(iw_e) = wnew(iw_e)-qdt*wCTprim1(iw_mag(idir),2)*gpsi(idir)
         wnew(iw_mom(idir)) = wnew(iw_mom(idir))-qdt*wCTprim1(iw_mag(idir),2)*divb
      end do
+
+end subroutine eglm_source
 #:endif
 
 #:if defined('HYPERTC')
+!> Relaxation of the hyperbolic heat flux towards the saturated Spitzer flux
+subroutine hypertc_source(qdt, wCTprim1, wCTprim2, wCTprim3, dx, wnew)
+  use mod_global_parameters, only: dt, ndir, smalldouble, courantpar
+  ${GPU_ROUTINE_SEQ()}$
+
+  real(dp), intent(in)     :: qdt
+  real(dp), intent(in)     :: wCTprim1(nw_phys,3),wCTprim2(nw_phys,3),wCTprim3(nw_phys,3)
+  real(dp), intent(in)     :: dx(1:ndim)
+  real(dp), intent(inout)  :: wnew(nw_phys)
+  ! .. local ..
+    real(dp) :: Te_c, rho_c, pth_c
+    real(dp) :: gradT(3), Bmag2, Bmag, Bmag2_safe, bgradT
+    real(dp) :: bhat(3), gradT_perp(3), gradTperp_mag
+    real(dp) :: chi, sig_par, sig_perp
+    real(dp) :: q_sat, f_sat_par, f_sat_perp, tau_par, tau_perp
+    real(dp) :: cf2_tc, cmax2_tc
+    real(dp) :: Qpar_proj, Qperp_proj_k
+    integer  :: k_tc
+
     ! ---- 1. Local thermodynamic state ----
     Te_c  = wCTprim1(iw_e,2) / wCTprim1(iw_rho,2)
     rho_c = wCTprim1(iw_rho,2)
@@ -962,18 +1028,9 @@ subroutine addsource_compact(qdt, dtfactor, qtC, wCTprim1, wCTprim2, wCTprim3, &
     ! ---- 6. Relax scalar q_par towards saturated Spitzer target ----
     wnew(iw_q) = wnew(iw_q) - qdt*(f_sat_par*sig_par*bgradT + wCTprim1(iw_q,2))/tau_par
 #:endif
+
+end subroutine hypertc_source
 #:endif
-
-  else
-     !---------------------------------
-     ! split sources
-     !---------------------------------
-
-     ! Not yet implemented
-
-  end if
-
-end subroutine addsource_compact
 #:enddef
 
 #:if GEOM == 'spherical'
