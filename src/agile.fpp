@@ -93,6 +93,7 @@ contains
     use mod_convert_files, only: generate_plotfile
     use mod_comm_lib, only: comm_start, comm_finalize,mpistop
     use mod_geometry, only: set_coordinate_system_from_config, sync_geometry_host
+    use mod_check_background, only: check_background
 
 
     double precision :: time0, time_in
@@ -246,6 +247,8 @@ contains
        end if
 
     end if
+
+    call check_background()
 
   !FIXME:
     ! initialize something base on tree information

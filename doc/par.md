@@ -1221,9 +1221,58 @@ equations of state.
   He_ion_fr2= 1 | DOUBLE                 ! He2+/(He2+ + He+)
   mhd_small_density= 0 | DOUBLE          ! floor in reconstructed face states
   mhd_small_pressure= 0 | DOUBLE
+  mhd_b0_split= F | T                    ! compile time: split off a static field B0, see below
   mhd_energy= T                          ! must stay T, see above
 /
 ```
+
+### Background field splitting {: #par_b0split }
+`mhd_b0_split=.true.` (compile time, any geometry) writes the field as
+**B** = **B0**(x) + **B1** with a static **B0**, and evolves **B1** and the
+energy without the **B0** part, e1 = p/(gamma-1) + rho v^2/2 + B1^2/2. The
+case supplies one device routine in `mod_usr`, called by name like
+`gravity_field` (the hook `ffhd` uses for its field direction):
+
+```fortran
+pure subroutine usr_set_nwextra(x, wextra)
+  ${GPU_ROUTINE_SEQ()}$
+  double precision, intent(in)  :: x(1:ndim)
+  double precision, intent(out) :: wextra(:)   ! B0(1:3) and J0(1:3) = curl B0 at x
+```
+
+It is evaluated at every cell centre, ghost cells included, when a block
+is created, and kept in the extra variables `b01`..`b03` and `j01`..`j03`
+(also in the output), so a costly formula costs nothing per step and **B0**
+needs no boundary condition. At the faces **B0** is interpolated to fourth
+order. The six variables are stored for every time level. Fluxes, wave speeds and
+the conduction use the total field; the Lorentz force of **B0** on itself
+enters as the source **J0** x **B0**, and the energy gets
+-**J0**.(**v** x **B**). `w` and the output hold **B1** and e1, and
+`usr_init_one_grid` must set them. Resistivity and the GLM
+cleaning act on **B1** only, so `psi` heats the gas less than without the
+splitting; apart from that a uniform **B0** gives the same `hll` solution. A
+force-free **B0** with **B1** = 0 in uniform gas stays at rest to round-off
+(`tests/mhd/b0_split`, `rope.par`). With **B0** = 0 the split equations are
+the ordinary ones (`zero.par`, whose reference is from a build without the
+splitting). `usr_refine_grid` gets **B1**; the Lohner criterion uses the
+total field and the energy including that of **B0**.
+
+The splitting works with `flux_scheme` `'tvdlf'` and `'hll'`; the run stops
+at start-up with `'hllc'` or `'hlld'`.
+
+On curvilinear meshes the routine returns components along the mesh axes,
+(r, z, phi) or (r, theta, phi), and **J0** is the true curl: in (r, z, phi)
+J_z = (1/r) d(r B_phi)/dr - (1/r) dB_r/dphi and J_phi = dB_r/dz - dB_z/dr.
+Ghost cells beyond the axis or a pole have mirrored coordinates (negative r
+or theta), so the formulas must hold there too. Writing the field in
+Cartesian components and projecting it does that
+(`tests/mhd/b0_split_cylindrical`).
+
+At start-up and restart the code differentiates **B0** numerically
+and stops if **J0** is not its curl, or if div **B0** is not zero, to
+1e-5 of the local field gradients. The step is 1 % of a cell, so the result
+does not depend on the resolution. The log line `B0 splitting: relative error`
+gives both numbers.
 
 ### Magnetic field divergence {: #par_divbfix }
 AGILE controls div **B** with GLM (Dedner et al. 2002): an extra variable
