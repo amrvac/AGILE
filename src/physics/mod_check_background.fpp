@@ -73,28 +73,37 @@ contains
     double precision, intent(in)  :: x(3), dxc(3)
     double precision, intent(out) :: err_curl, err_div
     double precision              :: bj(6), b0(3), j0(3), db(3,3), dl(3)
-    double precision              :: curl(3), div, largest, cot_r
+    double precision              :: curl(3), div, largest, cot_r, b0max
+    integer                       :: i, k
 
     call usr_set_nwextra(x, bj)
-    b0 = bj(1:3)
-    j0 = bj(4:6)
+    do i = 1, 3
+       b0(i) = bj(i)
+       j0(i) = bj(3+i)
+    end do
     call background_gradient(x, dxc, dl, db)
 
-    largest = maxval(abs(db))
+    b0max   = max(abs(b0(1)), abs(b0(2)), abs(b0(3)))
+    largest = 0.0d0
+    do k = 1, 3
+       do i = 1, 3
+          largest = max(largest, abs(db(i,k)))
+       end do
+    end do
 #:if GEOM == 'cylindrical'
     ! (r, z, phi)
     curl(1) = db(2,3) - db(3,2)
     curl(2) = db(3,1) + b0(3)/x(1) - db(1,3)
     curl(3) = db(1,2) - db(2,1)
     div     = db(1,1) + b0(1)/x(1) + db(2,2) + db(3,3)
-    largest = max(largest, maxval(abs(b0))/x(1))
+    largest = max(largest, b0max/x(1))
 #:elif GEOM == 'spherical'
     cot_r   = cos(x(2))/(x(1)*sin(x(2)))
     curl(1) = db(3,2) + cot_r*b0(3) - db(2,3)
     curl(2) = db(1,3) - db(3,1) - b0(3)/x(1)
     curl(3) = db(2,1) + b0(2)/x(1) - db(1,2)
     div     = db(1,1) + 2.0d0*b0(1)/x(1) + db(2,2) + cot_r*b0(2) + db(3,3)
-    largest = max(largest, maxval(abs(b0))*max(1.0d0/x(1), abs(cot_r)))
+    largest = max(largest, b0max*max(1.0d0/x(1), abs(cot_r)))
 #:else
     curl(1) = db(3,2) - db(2,3)
     curl(2) = db(1,3) - db(3,1)
@@ -102,8 +111,9 @@ contains
     div     = db(1,1) + db(2,2) + db(3,3)
 #:endif
     ! 1e-6 B0/dl: round-off of the differences
-    largest  = max(largest, maxval(abs(j0))) + 1.0d-6*maxval(abs(b0))/minval(dl) + tiny(1.0d0)
-    err_curl = maxval(abs(curl - j0))/largest
+    largest  = max(largest, abs(j0(1)), abs(j0(2)), abs(j0(3))) &
+         + 1.0d-6*b0max/min(dl(1), dl(2), dl(3)) + tiny(1.0d0)
+    err_curl = max(abs(curl(1) - j0(1)), abs(curl(2) - j0(2)), abs(curl(3) - j0(3)))/largest
     err_div  = abs(div)/largest
 
   end subroutine background_errors
@@ -118,9 +128,11 @@ contains
     double precision, parameter   :: weight(4) = [1.0d0, -8.0d0, 8.0d0, -1.0d0]/12.0d0
     double precision, parameter   :: shift(4)  = [-2.0d0, -1.0d0, 1.0d0, 2.0d0]
     double precision              :: xs(3), bj(6)
-    integer                       :: k, n
+    integer                       :: i, k, n
 
-    dl = abs(dxc)
+    do k = 1, 3
+       dl(k) = abs(dxc(k))
+    end do
 #:if GEOM == 'cylindrical'
     dl(3) = dl(3)*x(1)
 #:elif GEOM == 'spherical'
@@ -128,15 +140,19 @@ contains
     dl(3) = dl(3)*x(1)*sin(x(2))
 #:endif
 
-    db = 0.0d0
     do k = 1, 3
+       do i = 1, 3
+          db(i,k) = 0.0d0
+       end do
        do n = 1, 4
           ! set in full every time: nvfortran -Minline miscompiles a reused xs
           xs(1) = x(1) + merge(1.0d-2*shift(n)*abs(dxc(1)), 0.0d0, k == 1)
           xs(2) = x(2) + merge(1.0d-2*shift(n)*abs(dxc(2)), 0.0d0, k == 2)
           xs(3) = x(3) + merge(1.0d-2*shift(n)*abs(dxc(3)), 0.0d0, k == 3)
           call usr_set_nwextra(xs, bj)
-          db(1:3,k) = db(1:3,k) + weight(n)*bj(1:3)/(1.0d-2*dl(k))
+          do i = 1, 3
+             db(i,k) = db(i,k) + weight(n)*bj(i)/(1.0d-2*dl(k))
+          end do
        end do
     end do
 

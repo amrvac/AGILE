@@ -19,12 +19,12 @@
 
 #:def errest_w()
   !> Value of variable iw that the Lohner estimator looks at
-  pure double precision function errest_w(ix, iw, igrid)
+  pure double precision function errest_w(ix1, ix2, ix3, iw, igrid)
     use mod_global_parameters
     ${GPU_ROUTINE_SEQ()}$
-    integer, intent(in) :: ix(3), iw, igrid
+    integer, intent(in) :: ix1, ix2, ix3, iw, igrid
 
-    errest_w = bg(1)%w(ix(1), ix(2), ix(3), iw, igrid)
+    errest_w = bg(1)%w(ix1, ix2, ix3, iw, igrid)
 
   end function errest_w
 #:enddef

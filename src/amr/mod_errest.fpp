@@ -44,7 +44,7 @@ contains
 
     integer                            :: igrid, iigrid
     integer                            :: iflag, idims1, idims2, level
-    integer                            :: ix1, ix2, ix3, ix(3), e1(3), e2(3)
+    integer                            :: ix1, ix2, ix3
     double precision                   :: threshold, error, numerator, denominator
     logical                            :: refineflag, coarsenflag
     double precision, parameter        :: epsilon=1.0d-6
@@ -57,12 +57,11 @@ contains
 
       refineflag  = .false.
       coarsenflag = .true.
-      ${GPU_LOOP_VECTOR("collapse(3) reduction(.or.:refineflag) reduction(.and.:coarsenflag) private(error,numerator,denominator,iflag,idims1,idims2,ix,e1,e2)")}$
+      ${GPU_LOOP_VECTOR("collapse(3) reduction(.or.:refineflag) reduction(.and.:coarsenflag) private(error,numerator,denominator,iflag,idims1,idims2)")}$
       do ix3 = ixMlo3, ixMhi3
          do ix2 = ixMlo2, ixMhi2
             do ix1 = ixMlo1, ixMhi1
 
-               ix    = [ix1, ix2, ix3]
                error = zero
                ${GPU_LOOP_SEQ()}$
                do iflag = 1, nw
@@ -74,19 +73,48 @@ contains
                   do idims1 = 1, ndim
                      do idims2 = 1, ndim
 
-                        e1 = kr(1:3,idims1)
-                        e2 = kr(1:3,idims2)
+                        numerator = numerator + &
+                             ( &
+                             ( errest_w(ix1+kr(1,idims2)+kr(1,idims1), &
+                             ix2+kr(2,idims2)+kr(2,idims1), &
+                             ix3+kr(3,idims2)+kr(3,idims1), iflag, igrid)    &
+                             - errest_w(ix1-kr(1,idims2)+kr(1,idims1), &
+                             ix2-kr(2,idims2)+kr(2,idims1), &
+                             ix3-kr(3,idims2)+kr(3,idims1), iflag, igrid) )  &
+                             - &
+                             ( errest_w(ix1+kr(1,idims2)-kr(1,idims1), &
+                             ix2+kr(2,idims2)-kr(2,idims1), &
+                             ix3+kr(3,idims2)-kr(3,idims1), iflag, igrid)    &
+                             - errest_w(ix1-kr(1,idims2)-kr(1,idims1), &
+                             ix2-kr(2,idims2)-kr(2,idims1), &
+                             ix3-kr(3,idims2)-kr(3,idims1), iflag, igrid) )  &
+                             )**2
 
-                        numerator = numerator + ( &
-                             (errest_w(ix+e2+e1, iflag, igrid) - errest_w(ix-e2+e1, iflag, igrid)) &
-                             - (errest_w(ix+e2-e1, iflag, igrid) - errest_w(ix-e2-e1, iflag, igrid)) )**2
-
-                        denominator = denominator + ( &
-                             abs(errest_w(ix+2*e1, iflag, igrid) - errest_w(ix, iflag, igrid)) &
-                             + abs(errest_w(ix, iflag, igrid) - errest_w(ix-2*e1, iflag, igrid)) &
+                        denominator = denominator + &
+                             ( &
+                             abs( &
+                             errest_w(ix1+2*kr(1,idims1), ix2+2*kr(2,idims1), ix3+2*kr(3,idims1), iflag, igrid) &
+                             - errest_w(ix1, ix2, ix3, iflag, igrid) &
+                             ) &
+                             + abs( &
+                             errest_w(ix1, ix2, ix3, iflag, igrid) &
+                             - errest_w(ix1-2*kr(1,idims1), ix2-2*kr(2,idims1), ix3-2*kr(3,idims1), iflag, igrid) &
+                             ) &
                              + amr_wavefilter(level) * ( &
-                             (abs(errest_w(ix+e1+e2, iflag, igrid)) + abs(errest_w(ix-e1+e2, iflag, igrid))) &
-                             + (abs(errest_w(ix+e1-e2, iflag, igrid)) + abs(errest_w(ix-e1-e2, iflag, igrid))) ) )**2
+                             ( abs( errest_w(ix1+kr(1,idims1)+kr(1,idims2), &
+                             ix2+kr(2,idims1)+kr(2,idims2), &
+                             ix3+kr(3,idims1)+kr(3,idims2), iflag, igrid) )   &
+                             + abs( errest_w(ix1-kr(1,idims1)+kr(1,idims2), &
+                             ix2-kr(2,idims1)+kr(2,idims2), ix3-kr(3,idims1)+kr(3,idims2), iflag, igrid) ) ) &
+                             + &
+                             ( abs( errest_w(ix1+kr(1,idims1)-kr(1,idims2), &
+                             ix2+kr(2,idims1)-kr(2,idims2), &
+                             ix3+kr(3,idims1)-kr(3,idims2), iflag, igrid) )   &
+                             + abs( errest_w(ix1-kr(1,idims1)-kr(1,idims2), &
+                             ix2-kr(2,idims1)-kr(2,idims2), &
+                             ix3-kr(3,idims1)-kr(3,idims2), iflag, igrid) ) ) &
+                             ) &
+                             )**2
                      end do
                   end do
 
