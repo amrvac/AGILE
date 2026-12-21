@@ -1,5 +1,6 @@
 #:mute
 #:include "../mod_gpu_directives.fpp"
+#:include "../physics/mod_physics_templates.fpp"
 #:endmute
 module mod_errest
   use mod_comm_lib, only: mpistop
@@ -34,6 +35,8 @@ contains
     ${GPU_UPDATE_HOST("refine, coarsen")}$
 
   end subroutine errest
+
+@:errest_w()
 
   subroutine lohner_grid()
     use mod_forest, only: coarsen, refine
@@ -72,17 +75,17 @@ contains
 
                         numerator = numerator + &
                              ( &
-                             ( bg(1)%w(ix1+kr(1,idims2)+kr(1,idims1), &
+                             ( errest_w(ix1+kr(1,idims2)+kr(1,idims1), &
                              ix2+kr(2,idims2)+kr(2,idims1), &
                              ix3+kr(3,idims2)+kr(3,idims1), iflag, igrid)    &
-                             - bg(1)%w(ix1-kr(1,idims2)+kr(1,idims1), &
+                             - errest_w(ix1-kr(1,idims2)+kr(1,idims1), &
                              ix2-kr(2,idims2)+kr(2,idims1), &
                              ix3-kr(3,idims2)+kr(3,idims1), iflag, igrid) )  &
                              - &
-                             ( bg(1)%w(ix1+kr(1,idims2)-kr(1,idims1), &
+                             ( errest_w(ix1+kr(1,idims2)-kr(1,idims1), &
                              ix2+kr(2,idims2)-kr(2,idims1), &
                              ix3+kr(3,idims2)-kr(3,idims1), iflag, igrid)    &
-                             - bg(1)%w(ix1-kr(1,idims2)-kr(1,idims1), &
+                             - errest_w(ix1-kr(1,idims2)-kr(1,idims1), &
                              ix2-kr(2,idims2)-kr(2,idims1), &
                              ix3-kr(3,idims2)-kr(3,idims1), iflag, igrid) )  &
                              )**2
@@ -90,24 +93,24 @@ contains
                         denominator = denominator + &
                              ( &
                              abs( &
-                             bg(1)%w(ix1+2*kr(1,idims1), ix2+2*kr(2,idims1), ix3+2*kr(3,idims1), iflag, igrid) &
-                             - bg(1)%w(ix1, ix2, ix3, iflag, igrid) &
+                             errest_w(ix1+2*kr(1,idims1), ix2+2*kr(2,idims1), ix3+2*kr(3,idims1), iflag, igrid) &
+                             - errest_w(ix1, ix2, ix3, iflag, igrid) &
                              ) &
                              + abs( &
-                             bg(1)%w(ix1, ix2, ix3, iflag, igrid) &
-                             - bg(1)%w(ix1-2*kr(1,idims1), ix2-2*kr(2,idims1), ix3-2*kr(3,idims1), iflag, igrid) &
+                             errest_w(ix1, ix2, ix3, iflag, igrid) &
+                             - errest_w(ix1-2*kr(1,idims1), ix2-2*kr(2,idims1), ix3-2*kr(3,idims1), iflag, igrid) &
                              ) &
                              + amr_wavefilter(level) * ( &
-                             ( abs( bg(1)%w(ix1+kr(1,idims1)+kr(1,idims2), &
+                             ( abs( errest_w(ix1+kr(1,idims1)+kr(1,idims2), &
                              ix2+kr(2,idims1)+kr(2,idims2), &
                              ix3+kr(3,idims1)+kr(3,idims2), iflag, igrid) )   &
-                             + abs( bg(1)%w(ix1-kr(1,idims1)+kr(1,idims2), &
+                             + abs( errest_w(ix1-kr(1,idims1)+kr(1,idims2), &
                              ix2-kr(2,idims1)+kr(2,idims2), ix3-kr(3,idims1)+kr(3,idims2), iflag, igrid) ) ) &
                              + &
-                             ( abs( bg(1)%w(ix1+kr(1,idims1)-kr(1,idims2), &
+                             ( abs( errest_w(ix1+kr(1,idims1)-kr(1,idims2), &
                              ix2+kr(2,idims1)-kr(2,idims2), &
                              ix3+kr(3,idims1)-kr(3,idims2), iflag, igrid) )   &
-                             + abs( bg(1)%w(ix1-kr(1,idims1)-kr(1,idims2), &
+                             + abs( errest_w(ix1-kr(1,idims1)-kr(1,idims2), &
                              ix2-kr(2,idims1)-kr(2,idims2), &
                              ix3-kr(3,idims1)-kr(3,idims2), iflag, igrid) ) ) &
                              ) &

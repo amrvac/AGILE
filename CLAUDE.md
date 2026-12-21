@@ -405,6 +405,45 @@ level (`fix_conserve_at_step`).
   Legolas' p = n k T. `&ffhd_list` takes the same three fractions with the
   same b, so an ffhd twin of an mhd case shares its units.
 
+## Background splitting (`mhd_b0_split`)
+
+A splitting is an **overlay**, not a set of conditionals in the physics
+routines. `src/mhd/mod_mhd_split_templates.fpp` is included after
+`mod_mhd_templates.fpp` (`src/physics/mod_physics_templates.fpp`) and, under
+the compile-time flag `B0SPLIT`, redefines some of its macros: fypp keeps the
+last definition. `mod_mhd_templates.fpp` itself only has the three hooks
+`NW_STATIC`, `static_vars()` and `register_static_vars()`, whose defaults (zero,
+empty) are in `mod_physics_dummies.fpp`. **Do not add `#:if defined('B0SPLIT')`
+to an ordinary routine; replace the routine in the overlay.**
+
+The overlay writes out only `get_flux`. The other replaced routines
+(`get_cmax`, `estimate_speeds_minmax`, `addsource_local`, `addsource_compact`,
+`addsource_geometry`) call the ordinary one, which the overlay emits under the
+name `mhd_<name>` (the `#:set mhd_... = ...().replace(...)` lines at its top),
+and add the terms of **B0**. A change to an ordinary routine therefore reaches
+split runs by itself; a change to the ordinary `get_flux` has to be repeated
+in the overlay, and `zero.par` (below) fails if it is not.
+
+The grid holds **B1** = **B** - **B0** and e1 = p/(gamma-1) + rho v^2/2 +
+B1^2/2. **B0** and **J0** are static `nwextra` variables behind the flux
+variables (`b0_`, `j0_`), set by the case's `usr_set_nwextra` like ffhd's
+field direction, never exchanged or interpolated between levels.
+`muscl_reconstruct_prim` gives such slots one fourth-order face value,
+`bg_assign`/`bg_accum` copy them instead of combining them (Runge-Kutta weights
+add up to one only to round-off), and the Lohner estimator reads through the
+template function `errest_w`, which the overlay replaces to return the total
+field. `check_background` (`src/physics/mod_check_background.fpp`) stops at
+start-up unless **J0** = curl **B0**, div **B0** = 0 and the flux scheme is
+`tvdlf` or `hll`: the star states of `hllc`/`hlld` would need the total
+state. `addsource_local` flips the sign of `j0` for the left-handed
+(r, z, phi).
+
+Tests: `tests/mhd/b0_split` and `tests/mhd/b0_split_cylindrical`. In each,
+`rope.par` is a force-free **B0** that must stay at rest, and `zero.par` has
+**B0** = 0 with a reference log from a build **without** the flag, so it
+checks the overlay against the ordinary routines: regenerate it from an
+unsplit build, never from the split one.
+
 ## Scalar advection (`phys = 'rho'`)
 
 `src/rho/mod_rho_templates.fpp` solves d(rho)/dt + div(rho v) = 0 for a
